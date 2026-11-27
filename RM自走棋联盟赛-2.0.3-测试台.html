@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>RM 自走棋 · 联盟赛 2.0.3 · 测试台</title>
+<style>
+  :root{
+    --bg:#05080f;
+    --panel:rgba(13,21,36,.86);
+    --line:rgba(94,234,212,.14);
+    --line-soft:rgba(148,163,184,.14);
+    --cyan:#22d3ee;
+    --cyan-l:#a5f3fc;
+    --violet:#a78bfa;
+    --violet-l:#ddd6fe;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --red:#fb7185;
+    --txt:#e2e8f0;
+    --muted:#8fa3bd;
+    --dim:#5b6b82;
+    --mono:ui-monospace,"Cascadia Code",Consolas,"SFMono-Regular",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;
+    background:
+      radial-gradient(900px 520px at 10% -10%, rgba(34,211,238,.10), transparent 60%),
+      radial-gradient(800px 520px at 100% 0%, rgba(167,139,250,.10), transparent 55%),
+      radial-gradient(700px 600px at 50% 120%, rgba(52,211,153,.06), transparent 60%),
+      var(--bg);
+    color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    letter-spacing:.01em;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      linear-gradient(rgba(148,163,184,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,.045) 1px, transparent 1px);
+    background-size:44px 44px;
+    mask-image:radial-gradient(circle at 50% 25%, rgba(0,0,0,.9), transparent 80%);
+  }
+  .page{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:34px 22px 56px}
+
+  .hero{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+  .kicker{margin:0 0 8px;font-size:12px;letter-spacing:.34em;color:var(--cyan);text-transform:uppercase;font-weight:700}
+  h1{margin:0;font-size:clamp(26px,3.4vw,40px);line-height:1.1;font-weight:800}
+  h1 span{background:linear-gradient(100deg,var(--cyan) 10%,var(--violet) 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.7;max-width:720px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:12px;padding:8px 12px;border-radius:999px;border:1px solid var(--line-soft);background:rgba(15,23,42,.6);color:var(--muted);white-space:nowrap}
+  .badge b{font-family:var(--mono);font-size:13px;color:var(--txt);margin-left:7px}
+
+  .grid{
+    display:grid;gap:18px;align-items:start;
+    grid-template-columns:360px minmax(0,1fr);
+    grid-template-rows:max-content minmax(0,1fr);
+    grid-template-areas:
+      "action  board"
+      "log     board"
+      "console console"
+      "rules   rules";
+  }
+  .area-action{grid-area:action}
+  .area-board{grid-area:board}
+  .area-console{grid-area:console}
+  .area-log{grid-area:log;align-self:start;display:flex;flex-direction:column;min-height:0;min-width:0}
+  .area-rules{grid-area:rules}
+  .panel{
+    background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;
+    box-shadow:0 24px 60px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.03);
+    backdrop-filter:blur(10px);
+  }
+  .panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+  .panel-head h2{margin:0;font-size:15px;letter-spacing:.12em;font-weight:700;color:var(--cyan-l)}
+  .hint{font-size:11px;color:var(--dim);letter-spacing:.08em}
+  .full{grid-column:1 / -1}
+
+  /* 宽版控制台（位于战场下方，字段自动分栏） */
+  .console-wide{
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));
+    gap:14px 22px;align-items:start;
+  }
+  .console-wide .panel-head{grid-column:1 / -1;margin-bottom:2px}
+  .console-wide .field{margin-bottom:0}
+  .console-wide .readouts{grid-column:1 / -1;grid-template-columns:repeat(4,1fr);margin-top:2px}
+  .console-wide #btnApply{grid-column:1 / -1}
+  /* 窄栏行动面板：两列改为单列堆叠 */
+  .action-panel .act-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+  .action-panel .ally-tabs{flex-wrap:wrap}
+
+  .field{margin-bottom:15px}
+  .field:last-of-type{margin-bottom:6px}
+  .field-label{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px;font-size:13px;color:var(--muted);gap:10px}
+  .val{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--cyan-l)}
+  .muted{color:var(--dim);font-size:11.5px}
+  .seed-row{display:grid;grid-template-columns:1fr auto;gap:8px}
+  input[type=text]{
+    width:100%;background:#070d19;border:1px solid rgba(148,163,184,.2);color:var(--txt);
+    border-radius:10px;padding:10px 12px;font:700 14px/1 var(--mono);outline:none;letter-spacing:.08em;
+  }
+  input[type=text]:focus{border-color:rgba(34,211,238,.6);box-shadow:0 0 0 3px rgba(34,211,238,.12)}
+  .console-wide .econ-field{grid-column:1 / -1}
+  .econ-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  .mini{display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--dim);letter-spacing:.03em}
+  .mini input[type=number]{
+    width:100%;background:#070d19;border:1px solid rgba(148,163,184,.2);color:var(--amber);
+    border-radius:10px;padding:9px 10px;font:700 14px/1 var(--mono);outline:none;
+  }
+  .mini input[type=number]:focus{border-color:rgba(251,191,36,.6);box-shadow:0 0 0 3px rgba(251,191,36,.12)}
+  @media (max-width:620px){.econ-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer;display:block}
+  input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(90deg,rgba(34,211,238,.85),rgba(167,139,250,.85));box-shadow:0 0 12px -2px rgba(34,211,238,.5)}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#bae6fd 40%,#22d3ee);border:2px solid #0b1220;box-shadow:0 0 0 2px rgba(34,211,238,.7),0 0 16px rgba(34,211,238,.8)}
+  input[type=range].red::-webkit-slider-runnable-track{background:linear-gradient(90deg,rgba(251,113,133,.85),rgba(251,191,36,.8))}
+  input[type=range].red::-webkit-slider-thumb{background:radial-gradient(circle at 35% 30%,#fff,#fecdd3 40%,#fb7185);box-shadow:0 0 0 2px rgba(251,113,133,.7),0 0 16px rgba(251,113,133,.7)}
+
+  .quick{display:flex;gap:6px;flex-wrap:wrap}
+  .quick button{
+    border:1px solid var(--line-soft);background:rgba(15,23,42,.5);color:var(--muted);
+    font:600 12px/1 inherit;padding:9px 12px;border-radius:8px;cursor:pointer;transition:.16s;
+  }
+  .quick button:hover{color:var(--cyan-l);border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.08)}
+  .quick button.on{color:#ecfeff;border-color:rgba(34,211,238,.6);background:rgba(34,211,238,.16)}
+
+  .readouts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .ro{background:rgba(2,6,16,.55);border:1px solid var(--line-soft);border-radius:12px;padding:11px 12px;display:flex;flex-direction:column;gap:5px}
+  .ro span{font-size:11px;color:var(--dim);letter-spacing:.05em}
+  .ro b{font-family:var(--mono);font-size:17px;color:var(--cyan-l);font-weight:700}
+
+  .btn{border:1px solid transparent;border-radius:10px;padding:11px 16px;cursor:pointer;font:700 13px/1 inherit;transition:.18s}
+  .btn.ghost{background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.22);color:var(--txt)}
+  .btn.ghost:hover{background:rgba(148,163,184,.14);border-color:rgba(148,163,184,.4)}
+  .btn.quiet{background:transparent;border-color:rgba(148,163,184,.16);color:var(--muted);font-weight:500}
+  .btn.quiet:hover{background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.32);color:var(--txt)}
+  .btn.primary{background:linear-gradient(180deg,rgba(34,211,238,.92),rgba(14,165,233,.92));color:#04141f;box-shadow:0 12px 30px -14px rgba(34,211,238,.9)}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.danger{background:linear-gradient(180deg,rgba(251,113,133,.9),rgba(225,29,72,.9));color:#1a0509;box-shadow:0 12px 30px -14px rgba(251,113,133,.9)}
+  .btn:disabled{opacity:.42;cursor:not-allowed;filter:none}
+  .btn.sm{padding:9px 13px}
+  .btn.wide{width:100%}
+
+  /* ---------- board ---------- */
+  .board-panel{padding-bottom:16px}
+  .hud{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .steps{display:flex;gap:6px;flex-wrap:wrap}
+  .step{font-size:10.5px;letter-spacing:.1em;padding:6px 10px;border-radius:999px;border:1px solid rgba(148,163,184,.16);color:var(--dim);background:rgba(2,6,16,.4);transition:.2s}
+  .step.on{color:var(--amber);border-color:rgba(251,191,36,.5);background:rgba(251,191,36,.12);box-shadow:0 0 18px -8px rgba(251,191,36,.8)}
+  .step.done{color:rgba(52,211,153,.8);border-color:rgba(52,211,153,.3)}
+  .hp-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 18px;align-items:start}
+  .hud-col{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .hud-col.enemy-col{border-left:1px dashed rgba(244,63,94,.28);padding-left:14px}
+  .hud-col-title{font-size:10px;letter-spacing:.14em;color:var(--dim)}
+  @media (max-width:640px){.hp-list{grid-template-columns:1fr}.hud-col.enemy-col{border-left:0;padding-left:0;border-top:1px dashed rgba(244,63,94,.28);padding-top:6px}}
+  .hp-wrap{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:11.5px;color:var(--muted);font-family:var(--mono);border-radius:8px;padding:2px 4px;transition:.2s}
+  .hp-wrap.on{background:rgba(34,211,238,.08);box-shadow:inset 0 0 0 1px rgba(34,211,238,.2)}
+  .hp-name{min-width:38px;color:var(--dim);font-size:10.5px}
+  .hp-wrap.on .hp-name{color:var(--cyan-l)}
+  .hp-track{width:150px;height:8px;border-radius:999px;background:rgba(148,163,184,.14);overflow:hidden;border:1px solid rgba(148,163,184,.2)}
+  .hp-fill{display:block;height:100%;transition:width .35s ease}
+  .hp-fill.small{background:linear-gradient(90deg,#34d399,#22d3ee)}
+  .hp-fill.enemy{background:linear-gradient(90deg,#fb7185,#f43f5e)}
+  .ammo-text.buff{font-weight:600}
+  .ammo-text.hot-buff{color:#fbbf24;border-color:rgba(251,191,36,.45);background:rgba(120,53,15,.28)}
+  .ammo-text.def-buff{color:#34d399;border-color:rgba(52,211,153,.45);background:rgba(6,78,59,.3)}
+  /* 我方统一蓝色：三兵种血条同色，靠图标区分兵种 */
+  .hp-fill.small,.hp-fill.sentry,.hp-fill.big{background:linear-gradient(90deg,#60a5fa,#2563eb)}
+  .hp-fill.big{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+  .hp-fill.sentry{background:linear-gradient(90deg,#8b5cf6,#c4b5fd)}
+  .hp-dead{font-size:10px;color:var(--red);letter-spacing:.1em}
+  .hp-text{color:var(--txt);font-size:11px;min-width:66px}
+  .hero h1 i.ver{font-style:normal;font-size:20px;letter-spacing:.06em;color:var(--dim);margin-left:6px;
+    -webkit-text-fill-color:var(--dim);vertical-align:baseline}
+  .heat-text{font-family:var(--mono);font-size:10.5px;color:#fb923c;border:1px solid rgba(251,146,60,.3);border-radius:6px;padding:1px 5px;white-space:nowrap}
+  .heat-text.hot{color:#f87171;border-color:rgba(248,113,113,.6);background:rgba(248,113,113,.12);animation:heatPulse 1.2s ease-in-out infinite}
+  @keyframes heatPulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .ammo-text{font-family:var(--mono);font-size:10.5px;color:#fcd34d;border:1px solid rgba(251,191,36,.3);border-radius:6px;padding:1px 5px;white-space:nowrap}
+
+  .board-wrap{display:flex;justify-content:center}
+  .stage{position:relative;width:100%;max-width:660px}
+  .board{display:grid;grid-template-columns:repeat(8,1fr);gap:7px;width:100%}
+  .cell{
+    position:relative;aspect-ratio:1;border-radius:11px;padding:0;font:inherit;text-align:left;
+    border:1px solid rgba(148,163,184,.14);
+    background:linear-gradient(180deg,rgba(20,31,50,.72),rgba(7,12,22,.92));
+    display:grid;place-items:center;overflow:hidden;
+    transition:border-color .2s, background .25s, box-shadow .2s, transform .12s;
+  }
+  .cell.void{background:rgba(5,9,16,.35);border:1px dashed rgba(148,163,184,.07);cursor:default}
+  .cell.void .coord{display:none}
+  .cell:disabled{cursor:default}
+  .cell .coord{position:absolute;left:6px;top:4px;font:600 9px/1 var(--mono);color:#40506a;letter-spacing:.06em;z-index:3}
+
+  .cell.terrain{background:linear-gradient(180deg,rgba(251,191,36,.16),rgba(30,20,8,.9));border-color:rgba(251,191,36,.42)}
+  .cell.terrain .coord{color:#8a6a2e}
+  .cell.terrain::after{
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:repeating-linear-gradient(135deg,rgba(251,191,36,.16) 0 2px,transparent 2px 9px);
+  }
+  .terrain-mark{position:absolute;right:5px;top:3px;font-size:9px;color:rgba(251,191,36,.85);z-index:3;letter-spacing:.05em}
+
+  .cell.in-vision{background:linear-gradient(180deg,rgba(34,211,238,.12),rgba(7,20,34,.94));border-color:rgba(34,211,238,.32)}
+  .cell.terrain.in-vision{background:linear-gradient(180deg,rgba(251,191,36,.16),rgba(8,24,40,.94));border-color:rgba(251,191,36,.45)}
+  /* 雷达扫描范围：紫罗兰描边 + 淡淡的内部辉光（不覆盖视野底色） */
+  .cell.scanned{border-color:rgba(167,139,250,.40);box-shadow:inset 0 0 18px rgba(167,139,250,.10)}
+  .cell.marked .enemy-token{opacity:.92;filter:drop-shadow(0 0 6px rgba(251,113,133,.45)) drop-shadow(0 0 12px rgba(167,139,250,.55))}
+  .cell.marked::before{
+    content:"◈";position:absolute;left:50%;top:4px;transform:translateX(-50%);font-size:10px;line-height:1;color:rgba(196,181,253,.95);z-index:3;text-shadow:0 0 8px rgba(139,92,246,.8);
+  }
+  .cell.pickable{cursor:crosshair}
+  .cell.zone-ally{box-shadow:inset 0 0 0 1px rgba(34,211,238,.35),inset 0 0 22px rgba(34,211,238,.10)}
+  .cell.zone-enemy{box-shadow:inset 0 0 0 1px rgba(244,63,94,.35),inset 0 0 22px rgba(244,63,94,.10)}
+  .cell.zone-ally .coord{color:rgba(34,211,238,.85)}
+  .cell.zone-enemy .coord{color:rgba(251,113,133,.85)}
+  .zone-tag{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);font-size:8.5px;letter-spacing:.08em;
+    white-space:nowrap;color:rgba(34,211,238,.75);z-index:2;pointer-events:none}
+  .cell.zone-enemy .zone-tag{color:rgba(251,113,133,.75)}
+  .btn .sub{display:block;font-size:9px;opacity:.6;margin-top:1px;letter-spacing:.02em}
+  .los{color:#fca5a5;font-size:9.5px;letter-spacing:.02em}
+  .price-badge{font-size:9.5px;padding:2px 6px;border-radius:999px;border:1px solid rgba(251,191,36,.4);
+    color:var(--amber);background:rgba(251,191,36,.1)}
+  .cell.pickable:hover{border-color:rgba(167,139,250,.85);box-shadow:0 0 28px -8px rgba(167,139,250,.8), inset 0 0 24px rgba(167,139,250,.16)}
+
+  .cell.legal{cursor:pointer;border-style:dashed;border-color:rgba(52,211,153,.62);box-shadow:inset 0 0 26px rgba(52,211,153,.10)}
+  .cell.legal:hover{border-color:#34d399;background:rgba(52,211,153,.10);box-shadow:0 10px 28px -16px rgba(52,211,153,.9), inset 0 0 26px rgba(52,211,153,.18)}
+  .cell.legal::before{
+    content:"";position:absolute;width:7px;height:7px;border-radius:50%;background:rgba(52,211,153,.6);
+    box-shadow:0 0 10px rgba(52,211,153,.8);z-index:1;
+  }
+  .cell.legal.player::before{display:none}
+
+  .cell.player{border-color:rgba(34,211,238,.8);box-shadow:0 0 0 1px rgba(34,211,238,.25), 0 0 34px -8px rgba(34,211,238,.6), inset 0 0 30px rgba(34,211,238,.10)}
+  .cell.target{border-color:rgba(251,113,133,.9);box-shadow:0 0 0 2px rgba(251,113,133,.35), 0 0 30px -8px rgba(251,113,133,.75)}
+  .cell.target::after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid rgba(251,191,36,.5);pointer-events:none}
+
+  .cell.hit{animation:hitFlash .5s ease-out}
+  @keyframes hitFlash{0%{box-shadow:0 0 0 2px rgba(251,113,133,.9), inset 0 0 40px rgba(251,113,133,.5)}100%{box-shadow:none}}
+
+  .stack-chip{position:absolute;right:3px;bottom:3px;font-size:9px;line-height:1;padding:2px 4px;border-radius:6px;background:rgba(2,6,23,.82);color:#e2e8f0;border:1px solid rgba(148,163,184,.4);font-style:normal;pointer-events:none;z-index:3}
+.token{position:absolute;transform:translate(-50%,-50%);pointer-events:none;z-index:2;display:block}
+  .token svg{width:100%;height:100%;display:block}
+  .player-token{filter:drop-shadow(0 0 12px rgba(34,211,238,.6))}
+  .big-token{filter:drop-shadow(0 0 14px rgba(245,158,11,.75))}
+  .sentry-token{filter:drop-shadow(0 0 12px rgba(167,139,250,.7))}
+  .enemy-token{filter:drop-shadow(0 0 10px rgba(251,113,133,.5))}
+  .enemy-token.enemy-hero{filter:drop-shadow(0 0 13px rgba(251,113,133,.8))}
+  .enemy-token.enemy-infantry{filter:drop-shadow(0 0 8px rgba(244,63,94,.5))}
+  .enemy-token.enemy-sentry{filter:drop-shadow(0 0 10px rgba(225,29,72,.62))}
+  @keyframes tokenIn{0%{opacity:0;transform:translate(-50%,-50%) scale(.55)}100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+  .cell.fresh .enemy-token,.cell.fresh .player-token,.cell.fresh .big-token,.cell.fresh .sentry-token{animation:tokenIn .35s cubic-bezier(.2,.9,.3,1.3) both}
+  .stack-chip{
+    position:absolute;right:4px;bottom:4px;z-index:4;font:700 9px/1 var(--mono);letter-spacing:.02em;
+    color:#fecdd3;background:rgba(251,113,133,.22);border:1px solid rgba(251,113,133,.5);border-radius:5px;padding:2px 4px;
+  }
+
+  .ehp{position:absolute;left:14%;right:14%;bottom:5px;height:3px;border-radius:2px;background:rgba(251,113,133,.18);z-index:3;overflow:hidden}
+  .ehp i{display:block;height:100%;background:linear-gradient(90deg,#fb7185,#f43f5e);transition:width .3s}
+
+  .float{
+    position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);z-index:6;pointer-events:none;
+    font:800 13px/1 var(--mono);letter-spacing:.02em;white-space:nowrap;
+    animation:floatUp 1s ease-out forwards;
+  }
+  .float.dmg{color:#fecdd3;text-shadow:0 0 12px rgba(251,113,133,.9)}
+  .float.hurt{color:#fca5a5;text-shadow:0 0 12px rgba(248,113,113,.9)}
+  .float.heal{color:#a7f3d0;text-shadow:0 0 12px rgba(52,211,153,.9)}
+  @keyframes floatUp{0%{opacity:0;transform:translate(-50%,-20%) scale(.8)}25%{opacity:1}100%{opacity:0;transform:translate(-50%,-160%) scale(1.05)}}
+
+  .legend{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:14px;font-size:11px;color:var(--dim)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .lg{width:12px;height:12px;border-radius:4px;display:inline-block;border:1px solid rgba(148,163,184,.3)}
+  .lg.player{border-radius:4px;background:radial-gradient(circle,#bfdbfe,#1d4ed8);border-color:#3b82f6}
+  .lg.big{clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);border-radius:2px;background:radial-gradient(circle,#fde68a,#b45309);border-color:#fbbf24}
+  .lg.sentry{transform:rotate(45deg);border-radius:2px;background:radial-gradient(circle,#ddd6fe,#6d28d9);border-color:#a78bfa}
+  .lg.marked{background:radial-gradient(circle,#c4b5fd,#5b21b6);border-color:#a78bfa;box-shadow:0 0 8px rgba(167,139,250,.6)}
+  .lg.enemy{background:radial-gradient(circle,#fb7185,#7f1d1d);border-color:#fb7185}
+  .lg.enemy.hero{clip-path:polygon(50% 0,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%);transform:none;border-radius:2px;background:radial-gradient(circle,#fecdd3,#9f1239)}
+  .lg.enemy.inf{border-radius:4px;background:radial-gradient(circle,#fb7185,#be123c)}
+  .lg.enemy.sentry-e{transform:rotate(45deg);border-radius:2px;background:radial-gradient(circle,#fda4af,#881337)}
+  .lg.vision{background:rgba(34,211,238,.16);border-color:rgba(34,211,238,.5)}
+  .lg.legal{background:rgba(52,211,153,.12);border:1px dashed #34d399}
+  .lg.terrain{background:rgba(251,191,36,.18);border:1px solid #fbbf24}
+
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:16px}
+  .stat{background:rgba(2,6,16,.5);border:1px solid var(--line-soft);border-radius:11px;padding:10px 11px}
+  .stat span{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.06em;margin-bottom:6px}
+  .stat b{font:700 17px/1 var(--mono);color:var(--txt)}
+  .stat b.cyan{color:var(--cyan)}
+  .stat b.red{color:var(--red)}
+  .stat b.amber{color:var(--amber)}
+
+  /* ---------- qte ---------- */
+  .qte-layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;border-radius:16px;background:rgba(2,6,16,.62)}
+  .qte-layer[hidden]{display:none}
+  .qte-card{
+    width:min(440px,94%);background:linear-gradient(180deg,rgba(17,26,44,.98),rgba(8,14,26,.98));
+    border:1px solid rgba(251,191,36,.45);border-radius:16px;padding:18px 20px 16px;
+    box-shadow:0 30px 70px -30px rgba(0,0,0,.95),0 0 40px -18px rgba(251,191,36,.6);
+  }
+  .qte-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+  .qte-title{font-size:14px;letter-spacing:.14em;color:var(--amber);font-weight:700}
+  .qte-sub{font-size:10px;letter-spacing:.3em;color:rgba(251,191,36,.55);font-family:var(--mono)}
+  .qte-desc{margin:0 0 14px;font-size:12px;color:var(--muted);line-height:1.7}
+  .qte-desc b{color:var(--txt)}
+  .qte-track{position:relative;height:36px;border-radius:9px;background:rgba(2,6,16,.85);border:1px solid rgba(148,163,184,.2);overflow:hidden}
+  .qte-zone{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,rgba(52,211,153,.55),rgba(52,211,153,.25));border-left:1px solid rgba(52,211,153,.9);border-right:1px solid rgba(52,211,153,.9)}
+  .qte-mark{position:absolute;top:-2px;bottom:-2px;width:3px;margin-left:-1.5px;background:#fbbf24;box-shadow:0 0 14px 2px rgba(251,191,36,.9);left:0}
+  .qte-result{min-height:22px;margin:12px 0 6px;font:700 13px/1 inherit;letter-spacing:.1em}
+  .qte-result.ok{color:var(--green)}
+  .qte-result.bad{color:var(--red)}
+
+  /* ---------- action ---------- */
+  .act-note{font-size:13px;color:var(--muted);line-height:1.8;margin-bottom:14px}
+  .act-note b{color:var(--cyan-l);font-family:var(--mono)}
+  .act-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px}
+  .act-col{min-width:0}
+  .target-list{display:flex;flex-direction:column;gap:7px;max-height:190px;overflow:auto;margin-bottom:14px}
+  .target{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;cursor:pointer;
+    border:1px solid rgba(148,163,184,.16);background:rgba(2,6,16,.45);color:var(--muted);font-size:12.5px;transition:.16s;
+  }
+  .target:hover{border-color:rgba(251,113,133,.5);color:var(--txt)}
+  .target.on{border-color:rgba(251,113,133,.8);background:rgba(251,113,133,.12);color:#ffe4e6;box-shadow:0 0 20px -10px rgba(251,113,133,.9)}
+  .target .tid{font-family:var(--mono);font-weight:700;font-size:12.5px}
+  .target .thp{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .target.on .thp{color:#fecdd3}
+  .target-empty{font-size:12.5px;color:var(--dim);padding:10px 2px}
+  /* 1.4 购买环节 */
+  .buy-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+  .gold-box{display:flex;align-items:center;gap:8px;border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.1);border-radius:12px;padding:8px 14px}
+  .gold-box span{font-size:11px;color:#fde68a;letter-spacing:.08em}
+  .gold-box b{font-family:var(--mono);font-size:20px;color:#fbbf24}
+  .buy-note{flex:1;min-width:220px;font-size:12px;line-height:1.7;color:var(--dim)}
+  .buy-note b{color:#fcd34d}
+  .buy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+  .buy-card{border:1px solid var(--line-soft);background:rgba(2,6,16,.45);border-radius:13px;padding:11px 12px;display:flex;flex-direction:column;gap:8px}
+  .buy-card.big{border-color:rgba(251,191,36,.35);background:rgba(251,191,36,.05)}
+  .buy-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .buy-head .bn{font-weight:700;font-size:13.5px}
+  .buy-card.big .buy-head .bn{color:#fcd34d}
+  .buy-head .ba{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .buy-head .ba b{color:var(--cyan-l);font-size:15px}
+  .mul-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;font-size:10.5px;border:1px solid}
+  .mul-badge.in{color:#7dd3fc;border-color:rgba(56,189,248,.45);background:rgba(14,116,144,.18)}
+  .mul-badge.out{color:#fbbf24;border-color:rgba(251,191,36,.45);background:rgba(120,53,15,.22)}
+  .buy-sub{font-size:11px;color:var(--dim);letter-spacing:.02em}
+  .buy-card .btn-row{gap:6px}
+  .buy-card .btn{min-height:34px;padding:0 10px;font-size:12px}
+  .pill.gold{background:rgba(251,191,36,.14);color:#fcd34d;border-color:rgba(251,191,36,.4)}
+  .threat{border-radius:12px;border:1px solid rgba(251,113,133,.25);background:rgba(251,113,133,.07);padding:13px 14px;font-size:12.5px;line-height:1.8;color:var(--muted);margin-bottom:14px}
+  .threat b{color:#fecdd3;font-family:var(--mono)}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap}
+  .btn-row.center{justify-content:center}
+  .cover{display:inline-block;font-size:11px;padding:3px 8px;border-radius:6px;background:rgba(251,191,36,.14);border:1px solid rgba(251,191,36,.4);color:#fde68a;margin-left:6px}
+
+  .ally-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .ally-tab{
+    display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;cursor:pointer;
+    border:1px solid rgba(148,163,184,.18);background:rgba(2,6,16,.45);color:var(--muted);
+    font:600 12px/1 inherit;transition:.16s;
+  }
+  .ally-tab .dot{width:8px;height:8px;border-radius:50%;background:rgba(148,163,184,.4)}
+  .ally-tab .dot{background:#3b82f6;box-shadow:0 0 10px rgba(59,130,246,.8)}
+  .ally-tab.big .dot{background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.8)}
+  .ally-tab.sentry .dot{background:#c4b5fd;box-shadow:0 0 10px rgba(167,139,250,.8)}
+  .ally-tab.on{border-color:rgba(34,211,238,.7);color:var(--txt);background:rgba(34,211,238,.10)}
+  .ally-tab.done{opacity:.45;cursor:default}
+  .ally-tab.ai{opacity:.85;cursor:default;border-style:dashed}
+  .ally-tab.ai .hp{color:rgba(196,181,253,.85)}
+  button.ally-tab{appearance:none;-webkit-appearance:none;font-family:inherit}
+  .ally-tab.pickable:hover{border-color:rgba(34,211,238,.5);color:var(--txt);background:rgba(34,211,238,.07)}
+  .ally-tab.pickable:focus-visible{outline:2px solid rgba(34,211,238,.6);outline-offset:2px}
+  .ally-tab .hp{font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+  .cell.player-big{border-color:rgba(251,191,36,.75);box-shadow:0 0 0 1px rgba(251,191,36,.25), 0 0 32px -8px rgba(251,191,36,.55), inset 0 0 26px rgba(251,191,36,.08)}
+
+  .banner{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;
+    border-radius:16px;background:rgba(2,6,16,.55);z-index:18;
+  }
+  .banner[hidden]{display:none}
+  .banner h3{margin:0;font-size:30px;letter-spacing:.16em}
+  .banner.win h3{color:var(--green);text-shadow:0 0 30px rgba(52,211,153,.6)}
+  .banner.lose h3{color:var(--red);text-shadow:0 0 30px rgba(251,113,133,.6)}
+  .banner p{margin:0;color:var(--muted);font-size:13px}
+
+  .rules{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:10px 26px;font-size:12.5px;color:var(--muted);line-height:1.75}
+  .rules li{position:relative;padding-left:14px}
+  .rules li::before{content:"";position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:rgba(34,211,238,.65)}
+  .rules b{color:var(--txt);font-weight:700}
+  .rules .muted{grid-column:1/-1;color:var(--dim)}
+
+  .area-log .panel-head{flex:none;margin-bottom:10px}
+  .log-list{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;min-height:0;max-height:245px;overflow:auto;padding:0 4px 6px 0}
+  .log-list::-webkit-scrollbar{width:9px;height:9px}
+  .log-list::-webkit-scrollbar-thumb{background:rgba(148,163,184,.28);border-radius:8px}
+  .log-list::-webkit-scrollbar-corner{background:transparent}
+  .log-item{display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--muted);padding:9px 11px;border-radius:9px;background:rgba(2,6,16,.42);border:1px solid rgba(148,163,184,.08);white-space:nowrap;width:max-content;min-width:100%}
+  .log-item.sep{background:rgba(34,211,238,.06);border-color:rgba(34,211,238,.18);color:var(--cyan-l);letter-spacing:.1em}
+  .log-idx{font-family:var(--mono);font-size:11px;color:var(--dim);min-width:34px;flex:none}
+  .log-body{flex:1;line-height:1.65;white-space:nowrap}
+  .log-body b{font-family:var(--mono);color:var(--txt)}
+  .log-body b.warn{color:var(--red)}
+  .log-body b.cyan{color:var(--cyan)}
+  .log-body b.green{color:var(--green)}
+  .pill{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:5px;margin-right:4px;letter-spacing:.05em}
+  .pill.move{background:rgba(52,211,153,.12);color:#a7f3d0;border:1px solid rgba(52,211,153,.3)}
+  .pill.qte{background:rgba(251,191,36,.12);color:#fde68a;border:1px solid rgba(251,191,36,.3)}
+  .pill.atk{background:rgba(251,113,133,.12);color:#fecdd3;border:1px solid rgba(251,113,133,.3)}
+  .pill.ev{background:rgba(167,139,250,.12);color:var(--violet-l);border:1px solid rgba(167,139,250,.3)}
+  .pill.idle{background:rgba(148,163,184,.10);color:#cbd5e1;border:1px solid rgba(148,163,184,.28)}
+  .pill.radar{background:rgba(167,139,250,.14);color:#ddd6fe;border:1px solid rgba(167,139,250,.34)}
+  .pill.ai{background:rgba(96,165,250,.12);color:#bfdbfe;border:1px solid rgba(96,165,250,.30)}
+  .log-empty{color:var(--dim);font-size:12.5px;padding:12px 4px}
+
+  footer{margin-top:26px;text-align:center;font-size:11.5px;color:var(--dim);letter-spacing:.05em}
+  .toast{
+    position:fixed;right:22px;bottom:22px;z-index:50;max-width:min(420px,calc(100vw - 32px));
+    background:rgba(15,23,42,.96);border:1px solid rgba(34,211,238,.4);color:var(--txt);
+    padding:11px 18px;border-radius:12px;font-size:13px;opacity:0;pointer-events:none;
+    transform:translateY(14px);transition:opacity .25s,transform .25s;box-shadow:0 18px 40px rgba(0,0,0,.6);
+  }
+  .toast.show{opacity:1;transform:none}
+
+  @media (max-width:980px){
+    .grid{
+      grid-template-columns:minmax(0,1fr);
+      grid-template-areas:
+        "board"
+        "action"
+        "log"
+        "console"
+        "rules";
+    }
+    .panel{padding:16px}
+    .area-log{min-height:0}
+    .area-log .log-list{max-height:245px}
+    .stage{max-width:100%}
+    .act-grid{grid-template-columns:1fr;gap:16px}
+    .rules{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .hp-track{width:140px}
+  }
+  @media (max-width:620px){
+    .cell .coord{font-size:8px;letter-spacing:0}
+    .cell .terrain-mark{font-size:8px;top:2px;right:3px}
+    .board{gap:5px}
+    .steps .step{font-size:9.5px;padding:5px 8px}
+    .hud{gap:8px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+  }
+
+/* ===== 联盟赛 2.0.3 追加样式 ===== */
+.stats6{grid-template-columns:repeat(6,1fr)}
+@media (max-width:620px){.stats6{grid-template-columns:repeat(2,1fr)}}
+
+.cell.supply-ally{background:linear-gradient(180deg,rgba(34,211,238,.10),rgba(6,18,30,.95));box-shadow:inset 0 0 0 1px rgba(34,211,238,.28)}
+.cell.supply-enemy{background:linear-gradient(180deg,rgba(244,63,94,.10),rgba(26,8,14,.95));box-shadow:inset 0 0 0 1px rgba(244,63,94,.28)}
+.cell.highland{background:linear-gradient(180deg,rgba(251,191,36,.15),rgba(30,20,8,.92));border-color:rgba(251,191,36,.40)}
+.cell.highland::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:repeating-linear-gradient(135deg,rgba(251,191,36,.10) 0 6px,transparent 6px 14px)}
+.cell.tunnel{background:linear-gradient(180deg,rgba(167,139,250,.16),rgba(18,12,34,.95));border-color:rgba(167,139,250,.42)}
+.cell.tunnel::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(circle at 50% 50%,rgba(167,139,250,.22),transparent 62%)}
+.cell.workbench{background:linear-gradient(180deg,rgba(148,163,184,.16),rgba(14,18,26,.96));border-color:rgba(148,163,184,.42)}
+.cell.capture{box-shadow:inset 0 0 0 2px rgba(251,191,36,.55),inset 0 0 26px rgba(251,191,36,.14)}
+.cell.capture-ally{box-shadow:inset 0 0 0 2px rgba(34,211,238,.75),inset 0 0 26px rgba(34,211,238,.18)}
+.cell.capture-enemy{box-shadow:inset 0 0 0 2px rgba(251,113,133,.75),inset 0 0 26px rgba(251,113,133,.18)}
+
+.zone-tag{position:absolute;left:50%;bottom:3px;transform:translateX(-50%);font:600 7.5px/1.2 var(--mono);
+  letter-spacing:.04em;color:rgba(251,191,36,.8);white-space:nowrap;pointer-events:none;z-index:3}
+.zone-tag.sup{color:rgba(34,211,238,.72)}
+.zone-tag.sup-e{color:rgba(251,113,133,.72)}
+.zone-tag.wb{color:rgba(148,163,184,.85)}
+.zone-tag.tun{color:rgba(167,139,250,.85)}
+
+.unit-chip{position:absolute;left:50%;transform:translateX(-50%);bottom:-2px;z-index:4;
+  display:flex;gap:4px;font:700 7.5px/1 var(--mono);color:#cbd5e1;pointer-events:none}
+.unit-chip i{font-style:normal;padding:1px 3px;border-radius:3px;background:rgba(2,6,16,.75);border:1px solid rgba(148,163,184,.25)}
+.unit-chip i.hp{color:#34d399}
+.unit-chip i.low{color:#fb7185}
+.unit-chip i.dead{color:#f43f5e}
+
+.hp-power{color:#a78bfa !important}
+.hp-ammo{color:#fbbf24 !important}
+.hp-heat{color:#fb7185 !important}
+
+.dead-row{opacity:.5}
+.dead-row .hp-fill{background:#475569 !important}
+
+.zone-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.zone-chip{display:flex;align-items:center;gap:7px;font:600 11px/1 var(--mono);color:#94a3b8;
+  padding:7px 11px;border-radius:9px;border:1px solid rgba(148,163,184,.18);background:rgba(2,6,16,.5)}
+.zone-chip b{color:#e2e8f0}
+.zone-chip.ally{border-color:rgba(34,211,238,.45);color:#67e8f9}
+.zone-chip.enemy{border-color:rgba(251,113,133,.45);color:#fda4af}
+
+.next-hint{font:600 11px/1.5 var(--mono);color:#7c8aa0;margin-top:10px}
+  .lg.capture{background:rgba(251,191,36,.22);border:1px solid #fbbf24;border-radius:3px}
+  .lg.supply{background:rgba(34,211,238,.18);border:1px dashed #22d3ee;border-radius:3px}
+  .lg.highland{background:repeating-linear-gradient(45deg,rgba(251,191,36,.28) 0 2px,transparent 2px 5px);border:1px solid rgba(251,191,36,.7);border-radius:3px}
+  .lg.tunnel{background:rgba(167,139,250,.22);border:1px solid #a78bfa;border-radius:50%}
+  /* 可移动高亮：覆盖补给/高地/隧道本身的边框样式 */
+  .cell.legal{cursor:pointer;border-style:dashed!important;border-color:rgba(52,211,153,.9)!important;
+    box-shadow:inset 0 0 0 2px rgba(52,211,153,.55), inset 0 0 26px rgba(52,211,153,.16)!important}
+  .cell.legal:hover{box-shadow:inset 0 0 0 2px #34d399, inset 0 0 30px rgba(52,211,153,.28)!important}
+  .cell.legal::after{content:"";position:absolute;left:7px;bottom:6px;width:6px;height:6px;border-radius:50%;
+    background:#34d399;box-shadow:0 0 8px rgba(52,211,153,.9);pointer-events:none}
+  /* 窄屏：重装「未装配」标签换行会撑高 HUD，直接隐藏（行动面板仍有说明） */
+  @media (max-width:640px){
+    .hp-row .hp-dead{display:none}
+  }
+  /* 窄屏：隐藏「未装配 / 无敌 / 禁火」等标签，避免 HUD 换行撑高 */
+  @media (max-width:640px){
+    .hp-wrap .hp-dead{display:none}
+  }
+
+  /* ===== 步兵构型选择 ===== */
+  .spec-mask{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;
+    background:rgba(3,7,18,.78);padding:24px}
+  .spec-mask[hidden]{display:none}
+  .spec-box{width:min(680px,100%);background:linear-gradient(180deg,#0e1626,#0b1220);
+    border:1px solid rgba(56,189,248,.28);border-radius:16px;padding:22px 22px 18px;
+    box-shadow:0 24px 80px rgba(0,0,0,.6)}
+  .spec-box h3{margin:0 0 6px;font-size:19px;color:#e2e8f0;letter-spacing:.5px}
+  .spec-sub{margin:0 0 16px;font-size:12.5px;line-height:1.7;color:var(--muted)}
+  .spec-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .spec-group{margin-bottom:14px}
+  .spec-group-title{font-size:11.5px;letter-spacing:.14em;color:#7dd3fc;margin:0 0 8px}
+  .spec-card.on{border-color:rgba(56,189,248,.85);background:rgba(14,116,144,.26);box-shadow:0 0 0 1px rgba(56,189,248,.5) inset}
+  .spec-card.on b{color:#bae6fd}
+  @media (max-width:620px){.spec-cards{grid-template-columns:1fr}}
+  .spec-card{display:flex;flex-direction:column;gap:7px;text-align:left;cursor:pointer;
+    background:rgba(15,23,42,.72);border:1px solid rgba(148,163,184,.22);border-radius:12px;
+    padding:14px;color:#cbd5e1;font-family:inherit;font-size:12.5px;line-height:1.65;transition:border-color .18s,background .18s,transform .18s}
+  .spec-card:hover{border-color:rgba(56,189,248,.7);background:rgba(14,116,144,.16);transform:translateY(-1px)}
+  .spec-card b{font-size:14px;color:#e2e8f0}
+  .spec-card span{color:var(--muted)}
+  .spec-card .sc-icon{font-size:20px;line-height:1}
+  .spec-card .sc-icon.tun{color:#a78bfa}
+  .spec-card .sc-icon.high{color:#fbbf24}
+  /* 窄屏：构型胶囊交给行动面板显示，HUD 只留核心数值 */
+  @media (max-width:640px){
+    .hp-spec{display:none}
+  }
+
+  /* 我方统一蓝色（放在样式表末尾，覆盖各兵种默认色） */
+  .hp-fill.small,.hp-fill.sentry,.hp-fill.big{background:linear-gradient(90deg,#60a5fa,#2563eb)}
+
+  /* 图例：我方三个兵种色块统一蓝色（形状仍区分） */
+  .legend .lg.big,.legend .lg.sentry{border-color:#3b82f6;background:rgba(59,130,246,.45)}
+</style>
+
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <p class="kicker">RM 同人企划 · 联盟赛</p>
+      <h1>RM <span>自走棋</span> · 联盟赛 <i class="ver">2.0.3</i></h1>
+      <p class="sub">8×8 共 <b>64</b> 地块 · 左上 / 右下 2×2 <b>补给区</b> · 中央 2×2 <b>占领区</b> + C4 / F5 <b>高地占领区</b> · <b>工作台</b> A1 / H8（仅重装）· <b>隧道</b> C1 / F8 · <b>高地</b> C2-5 / F4-7 · 16 回合 · 控制度先归零判负 · 购买 → 移动 → 地形判定 → 敌方移动 → 显示 → 交互 → <b>开火结算</b></p>
+    </div>
+    <div class="badges">
+      <span class="badge">联盟赛<b>2.0.3</b></span>
+      <span class="badge">地块<b>64</b></span>
+      <span class="badge">占领区<b>3</b></span>
+      <span class="badge">回合<b id="badgeRound">1 / 16</b></span>
+      <span class="badge">控制度<b id="badgeCtl">20 : 20</b></span>
+      <span class="badge">金币<b id="seedGold">20</b></span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 行动 -->
+    <section class="panel area-action action-panel">
+      <div class="panel-head"><h2>行动</h2><span class="hint" id="actionHint">移动阶段</span></div>
+      <div id="actionBody"></div>
+    </section>
+
+    <!-- 战场 -->
+    <section class="panel board-panel area-board">
+      <div class="panel-head"><h2>战场 · 8×8</h2><span class="hint" id="phaseHint">移动阶段</span></div>
+
+      <div class="hud">
+        <div class="steps">
+          <span class="step" data-step="buy">① 购买</span>
+          <span class="step" data-step="move">② 移动</span>
+          <span class="step" data-step="terrain">③ 地形判定</span>
+          <span class="step" data-step="enemy">④ 敌方移动</span>
+          <span class="step" data-step="display">⑤ 显示</span>
+          <span class="step" data-step="interact">⑥ 交互</span>
+        </div>
+        <div class="hp-list" id="allyBars"></div>
+      </div>
+
+      <div class="board-wrap">
+        <div class="stage">
+          <div class="board" id="board"></div>
+          <div class="qte-layer" id="qteLayer" hidden>
+            <div class="qte-card">
+              <div class="qte-head"><span class="qte-title" id="qteTitle">地形通过判定</span><span class="qte-sub">QTE</span></div>
+              <p class="qte-desc" id="qteDesc">光标进入<b>绿色判定区</b>时按下 <b>空格</b> 或点击「锁定」。<b>功率越高判定区越宽</b>；成功留在地形地块并获得掩护，失败退回移动前的地块。</p>
+              <div class="qte-track">
+                <div class="qte-zone" id="qteZone"></div>
+                <div class="qte-mark" id="qteMark"></div>
+              </div>
+              <div class="qte-result" id="qteResult"></div>
+              <div class="btn-row center"><button class="btn primary" id="qteLock">锁定</button></div>
+            </div>
+          </div>
+          <div class="banner" id="banner" hidden>
+            <h3 id="bannerTitle"></h3>
+            <p id="bannerSub"></p>
+            <button class="btn primary" id="btnAgain">再来一局</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i class="lg player"></i>步兵</span>
+        <span><i class="lg big"></i>重装</span>
+        <span><i class="lg sentry"></i>哨兵 (AI)</span>
+        <span><i class="lg enemy inf"></i>敌·步兵</span>
+        <span><i class="lg enemy sentry-e"></i>敌·哨兵</span>
+        <span><i class="lg enemy hero"></i>敌·重装</span>
+        <span><i class="lg capture"></i>占领区</span>
+        <span><i class="lg supply"></i>补给区</span>
+        <span><i class="lg highland"></i>高地</span>
+        <span><i class="lg tunnel"></i>隧道</span>
+        <span><i class="lg legal"></i>可移动</span>
+      </div>
+
+      <div class="stats stats6">
+        <div class="stat"><span>控制度 我 / 敌</span><b id="stCtl" class="cyan">20 : 20</b></div>
+        <div class="stat"><span>占领区 我 / 敌</span><b id="stZones" class="amber">0 : 0</b></div>
+        <div class="stat"><span>回合</span><b id="stRound" class="cyan">1 / 16</b></div>
+        <div class="stat"><span>金币</span><b id="stGold" class="amber">20</b></div>
+        <div class="stat"><span>累计造成伤害</span><b id="stDealt">0</b></div>
+        <div class="stat"><span>存活 我 / 敌</span><b id="stAlive" class="red">3 : 3</b></div>
+      </div>
+    </section>
+
+    <!-- 战报 -->
+    <section class="panel area-log">
+      <div class="panel-head"><h2>战报</h2><span class="hint">显示最新 5 条 · 滚动查看全部 120 条</span></div>
+      <div class="log-list" id="logList"><div class="log-empty">等待第 1 回合开始…</div></div>
+    </section>
+
+    <!-- 控制台 -->
+    <section class="panel area-console console-wide">
+      <div class="panel-head"><h2>控制台</h2><span class="hint">应用后重开</span></div>
+
+      <div class="field">
+        <div class="field-label"><span>我方命中率</span><span class="val" id="vPHit">80%</span></div>
+        <input type="range" id="sPHit" min="40" max="100" step="1" value="80" />
+      </div>
+      <div class="field">
+        <div class="field-label"><span>敌方命中率</span><span class="val" id="vEHit">75%</span></div>
+        <input type="range" id="sEHit" min="40" max="100" step="1" value="75" class="red" />
+      </div>
+      <div class="field">
+        <div class="field-label"><span>我方基础闪避</span><span class="val" id="vPDodge">20%</span></div>
+        <input type="range" id="sPDodge" min="0" max="60" step="1" value="20" />
+      </div>
+      <div class="field">
+        <div class="field-label"><span>敌方基础闪避</span><span class="val" id="vEDodge">20%</span></div>
+        <input type="range" id="sEDodge" min="0" max="60" step="1" value="20" class="red" />
+      </div>
+      <div class="field">
+        <div class="field-label"><span>控制度上限</span><span class="val" id="vCtl">20</span></div>
+        <input type="range" id="sCtl" min="6" max="40" step="1" value="20" />
+      </div>
+      <div class="field">
+        <div class="field-label"><span>QTE 基础判定区</span><span class="val" id="vQte">14%</span></div>
+        <input type="range" id="sQte" min="6" max="30" step="1" value="14" />
+      </div>
+
+      <div class="field econ-field">
+        <div class="field-label"><span>经济参数</span><span class="muted">应用后重开</span></div>
+        <div class="econ-grid">
+          <label class="mini"><span>初始金币</span><input type="number" id="nGoldStart" min="0" max="99999" step="1" value="200" /></label>
+          <label class="mini"><span>每回合金币</span><input type="number" id="nGoldRate" min="0" max="9999" step="1" value="40" /></label>
+          <label class="mini"><span>小弹丸价 · 金/10发</span><input type="number" id="nSmallPrice" min="1" max="9999" step="1" value="10" /></label>
+          <label class="mini"><span>大弹丸价 · 金/发</span><input type="number" id="nBigPrice" min="1" max="9999" step="1" value="20" /></label>
+          <label class="mini"><span>复活价 · 金</span><input type="number" id="nRevive" min="1" max="99999" step="1" value="120" /></label>
+          <label class="mini"><span>复活等待 · 回合</span><input type="number" id="nReviveWait" min="1" max="9" step="1" value="2" /></label>
+        </div>
+      </div>
+
+      <div class="field econ-field">
+        <div class="field-label"><span>热量上限</span><span class="muted">每单位 · 应用后重开</span></div>
+        <div class="econ-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <label class="mini"><span>步兵</span><input type="number" id="nHeatSmall" min="1" max="999" step="1" value="30" /></label>
+          <label class="mini"><span>哨兵</span><input type="number" id="nHeatSentry" min="1" max="999" step="1" value="50" /></label>
+          <label class="mini"><span>重装</span><input type="number" id="nHeatHeavy" min="1" max="99" step="1" value="6" /></label>
+        </div>
+      </div>
+
+      <button class="btn primary wide" id="btnApply">应用参数并重开</button>
+
+      <div class="readouts">
+        <div class="ro"><span>小弹丸</span><b>20</b></div>
+        <div class="ro"><span>大弹丸</span><b>200</b></div>
+        <div class="ro"><span>功率 / 移动</span><b>10 / 格</b></div>
+        <div class="ro"><span>总回合</span><b>16</b></div>
+      </div>
+    </section>
+
+    <!-- 规则 -->
+    <section class="panel area-rules">
+      <div class="panel-head"><h2>判定规则</h2><span class="hint">RM 自走棋 联盟赛 2.0.3 · 地图 / 移动 / 功率 / 占领 / 复活</span></div>
+      <ul class="rules">
+        <li><b>地图</b>：8×8 共 <b>64 地块</b>（全部可通行）。<b>我方补给区</b> A1–B2（左上 2×2）、<b>敌方补给区</b> H7–G8（右下 2×2）；<b>中央占领区</b> D4 / E4 / D5 / E5（完整 2×2），<b>高地占领区</b> C4 与 F5 各自独立；<b>工作台</b> A1 / H8 <b>仅重装可进入</b>；<b>隧道</b> C1 / F8；<b>高地地块</b> C2–C5、F4–F7（挡视线、提供掩护）。</li>
+        <li><b>回合</b>：共 <b>16 回合</b>，每回合 ①<b>购买</b>（移动之前补弹 / 复活）②移动 ③地形判定 ④敌方移动 ⑤显示 ⑥交互，交互结束后进入<b>开火结算</b>与<b>占领判定</b>。</li>
+        <li><b>移动</b>：四向移动 1 格，<b>移动不消耗功率</b>；<b>移动次数由回合开始时的功率决定</b> —— 步兵 / 哨兵：功率 <b>&gt;90</b> 可动 <b>3</b> 次、<b>60–90</b> 动 <b>2</b> 次、<b>&lt;60</b> 动 <b>1</b> 次；重装：<b>&gt;50</b> 动 <b>2</b> 次、<b>≤50</b> 动 <b>1</b> 次。可同格叠放。</li>
+        <li><b>构型（步兵 / 哨兵）</b>：开局<b>分别选择</b>我方步兵、我方哨兵，并可<b>自由指定敌方步兵 / 敌方哨兵</b>的构型（默认平衡 / 狗腿），本局固定。<b>过洞</b>构型只能穿过隧道（C1 / F8），踏入隧道触发判定、<b>无法进入高地</b>；<b>狗腿</b>构型（步兵同机制称「平衡」）只能穿过高地，踏入高地触发判定、<b>无法进入隧道</b>。敌方步兵默认<b>平衡</b>、敌方哨兵默认<b>狗腿</b>。<b>重装没有构型，且无法进入隧道与高地</b>（只能走普通地块与工作台）。</li>
+        <li><b>哨兵自动逻辑</b>：哨兵由 AI 操控，每回合自动向未占领的占领区 / 可见敌人移动（使用<b>广度优先寻路</b>，绕开无法进入的地形，不会因绕路来回摇摆而卡住）；<b>一旦阵亡复活（处于禁火状态），会以最快速度返回己方补给区</b>（每回合用尽移动次数直线回撤），回区后解除禁火并回血。</li>
+        <li><b>地形判定</b>：本回合<b>首次</b>从普通地块踏入高地 / 隧道时<b>就地立即判定</b>（同类地形之间移动不重复判定）；我方为 <b>QTE</b>（判定区宽 = 基础 14% + 功率×0.16%），AI 为概率判定（成功率 = <b>40% + 功率×0.4%</b>，即功率 0 为 40%、50 为 60%、100 为 80%）；成功留在地形并获得 <b>+10% 闪避掩护</b>，失败<b>退回移动前地块</b>；<b>判定不消耗剩余移动次数</b>，判定结束后可继续移动；<b>判定失败后再次进入该地形仍会重新判定</b>。</li>
+        <li><b>功率</b>：上限 <b>100</b>，每回合开始自然恢复 <b>+10</b>；<b>移动不消耗功率</b>，进入规避 <b>-30</b>、维持规避 <b>-10</b>；功率决定回合初的移动次数上限、QTE 判定区宽度与 AI 判定成功率。</li>
+        <li><b>视野</b>：初始只知我方位置；显示环节<b>只显示</b>与任一我方单位处于<b>同行 / 同列 / 同对角</b>、且<b>连线不经过高地或隧道</b>的敌方单位（同格必然可见）。</li>
+        <li><b>交互</b>：常规地块可选<b>攻击 / 规避</b>；重装站在<b>己方工作台</b>可执行<b>装配</b>——进入 QTE，<b>判定区固定 20% 宽</b>（不受功率影响），指针停在判定区内即成功，立即进入<b>已装配</b>并可发射大弹丸，失败保持未装配、下回合可再试；<b>敌方重装</b>由 AI 控制，会主动走向己方工作台（H8）并在站上去后按 <b>30%</b> 概率装配。任何单位可选<b>不交互</b>。攻击需设定<b>弹丸数量</b>与<b>目标地块</b>；目标格内有多名敌人时按权重 <b>步兵 1 / 哨兵 1 / 重装 2</b> 逐发随机分配。</li>
+        <li><b>伤害</b>：小弹丸 <b>20</b>/发，大弹丸 <b>200</b>/发；命中率 = 己方命中率 ×（1 − 敌方闪避率），规避 <b>+30%</b> 闪避、高地掩护 <b>+10%</b> 闪避。</li>
+        <li><b>开火结算</b>：敌我双方按<b>总发弹量</b>轮流判定，<b>发弹多的一方先手</b>（相同随机）；顺序为「我1 → 敌1 → 我2 → 敌2 → 我3 → 我4」。某发造成击杀后，该射手<b>剩余弹丸照常消耗但不计伤害</b>。</li>
+        <li><b>经济</b>：开局 <b>200 金</b>，每回合 <b>+40 金</b>；<b>小弹丸 10 金 / 10 发</b>、<b>大弹丸 20 金 / 1 发</b>、<b>立即复活 120 金</b>；<b>在补给区外补给价格 ×1.5</b>（整单向上取整）。开局弹药 <b>步兵 0 / 哨兵 60 / 重装 0</b>（步兵与重装需先购买弹药才能开火）。</li>
+        <li><b>死亡 / 复活</b>：血量归零即死亡，<b>立即使该方控制度 −1</b>，<b>2 回合后</b>在<b>原地</b>复活并恢复 <b>10% 血量</b>；复活后 <b>2 回合无敌</b>（<b>无敌期间免疫全部伤害</b>，攻击它的弹丸会被吸收），同时<b>禁火</b>：禁火<b>不受回合数限制</b>，<b>必须回到己方补给区</b>才会解除（无敌结束也不会自动解除）；可花金币立即复活。<b>己方单位停在己方补给区时，每回合结束恢复 50% 血量</b>。</li>
+        <li><b>占领</b>：回合结束时，占领区<b>只有一方存活单位</b>（不计无敌复活单位）→ 归该方；<b>空置</b> → 未占领区保持未占领、已占领区下回合恢复未占领；<b>双方都有</b> → 未占领区保持未占领、已占领区维持原状。</li>
+        <li><b>控制度</b>：双方初始 <b>20</b>；每回合结束按<b>己方占领区数量扣除敌方控制度</b>，单位死亡再 <b>−1</b>。控制度先归零者判负；16 回合结束时控制度高者胜，相同则比<b>伤害量</b>，再相同为平局。</li>
+        <li><b>地形增益</b>：<b>通过隧道</b>后获得<b>热量增益</b>（2 回合）——每回合允许发弹量 ×<b>1.5</b>、热量上限 ×<b>1.2</b>（均向上取整），增益结束后现有热量<b>等比例继承</b>到基础上限；<b>抵达高地</b>后获得<b>防御增益</b>（2 回合）——受到的伤害 ×<b>0.75</b>（向上取整）。同种增益不叠加，再次触发只刷新回合数。<br><b>伤害统计</b>：回合结束（开火结算后、占领判定后）会在战报写一条「第 N 回合实际伤害：我方造成 X · 受到 Y · 净差 ±Z」，只统计<b>实际扣减的血量</b>（击杀后浪费的弹丸不计）。<br><b>热量</b>：每发弹丸 <b>+1</b>；上限 步兵 <b>30</b> / 哨兵 <b>50</b> / 重装 <b>6</b>。回合开始时已达上限（<b>满载</b>）则该回合禁发、回合结束清零；超过上限进入<b>过热</b>，后续 <b>2 回合禁发</b>后清零；某回合未发弹则下回合清零。</li>
+        <li class="muted">命中率 / 闪避率 / 控制度上限 / 经济与热量参数均可在控制台调整，应用后重开。联盟赛 2.0.3 在 1.0.0 基础上移除雷达扫描与「不交互→双移动」，保留热量系统。</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>RM 自走棋 · 联盟赛 2.0.3 · 规则依据《RM自走棋：联盟赛2027》玩法说明 · 单机离线运行</footer>
+</div>
+<div class="spec-mask" id="specMask" hidden>
+  <div class="spec-box">
+    <h3>开局：步兵与哨兵分别选择构型</h3>
+    <p class="spec-sub">我方<b>步兵与哨兵分别选择</b>、<b>互相独立</b>；敌方步兵 / 哨兵构型同样可以在这里<b>自由指定</b>（默认平衡 / 狗腿）。重装没有构型，且<b>无法进入隧道与高地</b>。</p>
+    <div class="spec-group">
+      <div class="spec-group-title">① 步兵构型（P1）</div>
+      <div class="spec-cards" id="specCardsInf"></div>
+    </div>
+    <div class="spec-group">
+      <div class="spec-group-title">② 哨兵构型（P2）</div>
+      <div class="spec-cards" id="specCardsSen"></div>
+    </div>
+    <div class="spec-group">
+      <div class="spec-group-title">③ 敌方步兵构型</div>
+      <div class="spec-cards" id="specCardsEInf"></div>
+    </div>
+    <div class="spec-group">
+      <div class="spec-group-title">④ 敌方哨兵构型</div>
+      <div class="spec-cards" id="specCardsESen"></div>
+    </div>
+    <div class="btn-row center" style="margin-top:16px">
+      <button class="btn primary" data-act="spec-ok" id="specOk" disabled>请分别选择步兵与哨兵构型</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+﻿(function () {
+  "use strict";
+
+  /* ================= 基础工具 ================= */
+  var $ = function (id) { return document.getElementById(id); };
+  function rnd() { return Math.random(); }
+  function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+
+  var SIZE = 8, COLS = "ABCDEFGH", MAX_ROUND = 16;
+  function key(r, c) { return r + "," + c; }
+  function parseKey(k) { var a = k.split(","); return { r: +a[0], c: +a[1] }; }
+  function label(r, c) { return COLS.charAt(c) + (r + 1); }
+  function lab(k) { var p = parseKey(k); return label(p.r, p.c); }
+  function manhattan(a, b) { return Math.abs(a.r - b.r) + Math.abs(a.c - b.c); }
+  function inBounds(r, c) { return r >= 0 && r < SIZE && c >= 0 && c < SIZE; }
+  var DIR4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  function n4(r, c) {
+    var out = [];
+    DIR4.forEach(function (d) {
+      var rr = r + d[0], cc = c + d[1];
+      if (inBounds(rr, cc)) out.push({ r: rr, c: cc });
+    });
+    return out;
+  }
+
+  /* ================= 地图定义（8×8 固定） ================= */
+  function cells(list) {
+    return list.map(function (s) { return key(parseInt(s.slice(1), 10) - 1, COLS.indexOf(s.charAt(0))); });
+  }
+  var MAP = {
+    highland: cells(["C2", "C3", "C4", "C5", "F4", "F5", "F6", "F7"]),
+    tunnel: cells(["C1", "F8"]),
+    workbench: cells(["A1", "H8"]),
+    supplyAlly: cells(["A1", "B1", "A2", "B2"]),
+    supplyEnemy: cells(["G7", "H7", "G8", "H8"]),
+    center: cells(["D4", "E4", "D5", "E5"]),
+    highC: cells(["C4"]),
+    highE: cells(["F5"])
+  };
+  var CAPTURES = [
+    { id: "center", name: "中央占领区", short: "中央", cells: MAP.center },
+    { id: "highC", name: "C4 高地", short: "C4", cells: MAP.highC },
+    { id: "highE", name: "F5 高地", short: "F5", cells: MAP.highE }
+  ];
+  var SET = {
+    highland: new Set(MAP.highland),
+    tunnel: new Set(MAP.tunnel),
+    workbench: new Set(MAP.workbench),
+    supplyAlly: new Set(MAP.supplyAlly),
+    supplyEnemy: new Set(MAP.supplyEnemy),
+    center: new Set(MAP.center),
+    highC: new Set(MAP.highC),
+    highE: new Set(MAP.highE)
+  };
+  SET.terrain = new Set(MAP.highland.concat(MAP.tunnel));
+
+  /* ================= 参数 ================= */
+  var settings = {
+    pHit: 80, eHit: 75, pDodge: 20, eDodge: 20,
+    ctlMax: 20, qteBase: 14,
+    goldStart: 200, goldRate: 40, smallPrice: 10, bigPrice: 20, reviveCost: 120, reviveWait: 2,
+    heatBuffMul: 1.5, defBuffMul: 0.75,
+    heatSmall: 30, heatSentry: 50, heatHeavy: 6
+  };
+  var ASSEMBLE_P = 0.20;      /* 装配判定成功率：固定 20%，不受功率影响 */
+  var ASSEMBLE_ZONE = 20;     /* 装配判定区宽度（%） */
+  var POWER_MAX = 100, MOVE_COST = 0, EVADE_ENTER = 30, EVADE_KEEP = 10, POWER_REGEN = 10;
+  /* 移动次数由功率决定：步兵/哨兵 >90 三次、60-90 两次、<60 一次；重装 >50 两次、<=50 一次 */
+  function maxMovesFor(u) {
+    if (u.type === "heavy") return u.power > 50 ? 2 : 1;
+    if (u.power > 90) return 3;
+    if (u.power >= 60) return 2;
+    return 1;
+  }
+  function movesLeftOf(u) {
+    if (!u || !u.alive) return 0;
+    var budget = (u.moveBudget == null) ? maxMovesFor(u) : u.moveBudget;
+    return Math.max(0, budget - (u.movesUsed || 0));
+  }
+  /* 回合开始时按当时功率锁定本回合移动次数 */
+  function lockMoveBudget() {
+    state.units.forEach(function (u) { u.moveBudget = maxMovesFor(u); });
+  }
+  var SMALL_PACK = 10, BIG_PACK = 1;
+
+  var state = null, toastTimer = null, qteCtx = null, rafId = 0;
+
+  /* 回合代次守卫：旧回合遗留的定时器不得污染新回合 */
+  var roundGuard = 0;
+  function later(fn, ms) {
+    var g = roundGuard;
+    setTimeout(function () { if (g === roundGuard) fn(); }, ms);
+  }
+
+  /* ================= 单位 ================= */
+  var BASE = {
+    infantry: { hp: 300, dmg: 20, min: 5, max: 10, moves: 3, ammo: 0 },
+    sentry: { hp: 400, dmg: 20, min: 10, max: 15, moves: 3, ammo: 60 },
+    heavy: { hp: 450, dmg: 200, min: 1, max: 2, moves: 2, ammo: 0 }
+  };
+
+  /* 热量增益：每回合允许发弹量 ×1.5、热量上限 ×1.2（向上取整） */
+  function heatCap(u) { return u.heatBuff > 0 ? Math.ceil(u.heatMax * 1.2) : u.heatMax; }
+  function ammoCap(u) { return u.heatBuff > 0 ? Math.ceil(u.max * 1.5) : u.max; }
+
+  function grantTerrainBuff(u) {
+    var kind = terrainKind(key(u.r, u.c));
+    if (kind === "tunnel" && u.heatBuff === 0) {
+      u.heatBuff = 2;
+      addLog(idxTag("Q") + '<span class="log-body"><span class="pill ev">热量增益</span>' + u.name + " 通过隧道 · 获得<b>热量增益</b>（2 回合）：每回合可发弹量 " +
+        u.max + " → <b>" + ammoCap(u) + "</b>、热量上限 " + u.heatMax + " → <b>" + heatCap(u) + "</b></span>");
+    } else if (kind === "highland" && u.defBuff === 0) {
+      u.defBuff = 2;
+      addLog(idxTag("Q") + '<span class="log-body"><span class="pill ev">防御增益</span>' + u.name + " 抵达高地 · 获得<b>防御增益</b>（2 回合）：受到的伤害 ×<b>0.75</b>（向上取整）</span>");
+    }
+  }
+
+  function mkUnit(id, side, type, name, r, c, ai) {
+    var b = BASE[type];
+    return {
+      id: id, side: side, type: type, name: name, ai: !!ai,
+      r: r, c: c, from: { r: r, c: c },
+      maxHp: b.hp, hp: b.hp, dmg: b.dmg, min: b.min, max: b.max,
+      moves: b.moves, movesLeft: b.moves, movesUsed: 0,
+      ammo: b.ammo,
+      heat: 0, overheat: 0, heatFull: false, firedThisRound: false,
+      heatBuff: 0, defBuff: 0,
+      heatMax: type === "heavy" ? settings.heatHeavy : (type === "sentry" ? settings.heatSentry : settings.heatSmall),
+      spec: (type === "infantry" || type === "sentry") ? "balance" : null,
+      power: POWER_MAX,
+      evading: false, cover: false,
+      assembled: type !== "heavy", assemblePending: false, qteDoneThisTurn: false, qteBlocked: false,
+      alive: true, diedRound: 0,
+      invincible: 0, noFire: false,
+      acted: false, done: false, needQte: false,
+      shotPlan: null, wasted: false
+    };
+  }
+
+  /* ================= 日志 ================= */
+  function addLog(html, cls) {
+    state.log.unshift({ html: html, cls: cls || "" });
+    if (state.log.length > 120) state.log.pop();
+  }
+
+  function idxTag(prefix) {
+    return '<span class="log-idx">' + prefix + pad2(state.round) + "</span>";
+  }
+
+  function toast(msg) {
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove("show"); }, 1700);
+  }
+
+  /* ================= 查询 ================= */
+  function unitsAt(k) {
+    return state.units.filter(function (u) { return u.alive && key(u.r, u.c) === k; });
+  }
+  function allies() { return state.units.filter(function (u) { return u.side === "ally"; }); }
+  function enemies() { return state.units.filter(function (u) { return u.side === "enemy"; }); }
+  function aliveOf(side) {
+    return state.units.filter(function (u) { return u.side === side && u.alive; });
+  }
+  function onSupply(u) {
+    return SET[u.side === "ally" ? "supplyAlly" : "supplyEnemy"].has(key(u.r, u.c));
+  }
+  function onWorkbenchKind(u) {
+    return SET.workbench.has(key(u.r, u.c));
+  }
+  function dodgeOf(u) {
+    var d = (u.side === "ally" ? settings.pDodge : settings.eDodge) / 100;
+    if (u.evading) d += 0.30;
+    if (u.cover) d += 0.10;
+    return clamp(d, 0, 0.95);
+  }
+  function hitOf(u) {
+    return (u.side === "ally" ? settings.pHit : settings.eHit) / 100;
+  }
+  function canFire(u) {
+    if (!u.alive || u.noFire || u.heatFull || u.overheat > 0) return false;
+    if (u.type === "heavy" && !u.assembled) return false;
+    return u.ammo > 0;
+  }
+
+  /* 视线：同行 / 同列 / 同对角，且中间不经过地形 */
+  function losClear(a, b) {
+    if (a.r === b.r && a.c === b.c) return true;
+    var dr = Math.sign(b.r - a.r), dc = Math.sign(b.c - a.c);
+    if (dr !== 0 && dc !== 0 && Math.abs(b.r - a.r) !== Math.abs(b.c - a.c)) return false;
+    var r = a.r, c = a.c, guard = 0;
+    while (guard++ < 16) {
+      r += dr; c += dc;
+      if (r === b.r && c === b.c) return true;
+      if (SET.terrain.has(key(r, c))) return false;
+    }
+    return false;
+  }
+
+  function visibleEnemies() {
+    var vis = [];
+    enemies().forEach(function (e) {
+      if (!e.alive) return;
+      var seen = allies().some(function (a) {
+        return a.alive && losClear(a, e);
+      });
+      if (seen) vis.push(e);
+    });
+    return vis;
+  }
+
+  /* ================= 新局 ================= */
+  function newGame(seed, keepSettings, spec) {
+    state = {
+      phase: "move", round: 1, over: false,
+      gold: settings.goldStart,
+      ctlAlly: settings.ctlMax, ctlEnemy: settings.ctlMax,
+      zones: { center: "none", highC: "none", highE: "none" },
+      zoneStale: { center: false, highC: false, highE: false },
+      log: [], visible: [], actorIdx: 0,
+      stats: { dealt: 0, taken: 0, shots: 0, hits: 0, kills: 0 },
+      roundDmg: { dealt: 0, taken: 0 },
+      units: [
+        mkUnit("P1", "ally", "infantry", "步兵", 0, 1, false),
+        mkUnit("P2", "ally", "sentry", "哨兵", 1, 0, true),
+        mkUnit("P3", "ally", "heavy", "重装", 1, 1, false),
+        mkUnit("E1", "enemy", "infantry", "步兵", 6, 6, true),
+        mkUnit("E2", "enemy", "sentry", "哨兵", 7, 6, true),
+        mkUnit("E3", "enemy", "heavy", "重装", 6, 7, true)
+      ]
+    };
+    addLog(idxTag("S") + '<span class="log-body"><span class="pill move">开局</span>联盟赛开始 · 控制度 <b>' +
+      settings.ctlMax + " : " + settings.ctlMax + "</b> · 我方 步兵 / 哨兵(AI) / 重装 · 敌方同阵容</span>");
+    addLog(idxTag("S") + '<span class="log-body"><span class="pill idle">地图</span>64 地块 · 补给区 2 处 · 占领区 3 处 · 工作台 A1/H8 · 隧道 C1/F8</span>');
+    render();
+    if (spec) {
+      state.units.forEach(function (u) {
+        if (u.side === "ally" && (u.type === "infantry" || u.type === "sentry")) {
+          u.spec = spec === "tunnel" ? "tunnel" : "balance";
+        }
+      });
+      var mk = $("specMask"); if (mk) mk.hidden = true;
+      specLog(); startRoundOne(); }
+    else { askSpec(); }
+  }
+
+  /* ================= 步兵构型 ================= */
+  function specLog() {
+    var inf = state.units.filter(function (u) { return u.type === "infantry" && u.side === "ally"; })[0];
+    var sen = state.units.filter(function (u) { return u.type === "sentry" && u.side === "ally"; })[0];
+    function tailOf(u) {
+      return u.spec === "tunnel" ? "仅可穿过隧道（C1 / F8），无法进入高地"
+        : "仅可穿过高地，相邻高地之间不重复判定，无法进入隧道";
+    }
+    var einf = state.units.filter(function (u) { return u.type === "infantry" && u.side === "enemy"; })[0];
+    var esen = state.units.filter(function (u) { return u.type === "sentry" && u.side === "enemy"; })[0];
+    addLog(idxTag("S") + '<span class="log-body"><span class="pill move">构型</span>本局构型 · 我方步兵「' +
+      specName(inf) + "」、我方哨兵「" + specName(sen) + "」· 敌方步兵「" + specName(einf) +
+      "」、敌方哨兵「" + specName(esen) + "」</span>");
+  }
+  function specCardHtml(role, key, label, icon, cls, desc, picked) {
+    return '<button class="spec-card' + (picked === key ? " on" : "") + '" data-spec="' + key +
+      '" data-role="' + role + '"><span class="sc-icon ' + cls + '">' + icon + "</span><b>" + label +
+      "</b><span>" + desc + "</span></button>";
+  }
+  function renderSpecModal() {
+    var pick = state.specPick || {};
+    var tunDesc = "只能穿过 <b>隧道</b>（C1 / F8），踏入隧道触发判定；<b>无法进入高地</b>。";
+    var balDesc = "只能穿过 <b>高地</b>，踏入触发判定；相邻高地不重复判定；<b>无法进入隧道</b>。";
+    function fill(id, role, balName) {
+      var box = $(id);
+      if (!box) return;
+      box.innerHTML = specCardHtml(role, "tunnel", "过洞构型", "◆", "tun", tunDesc, pick[role]) +
+        specCardHtml(role, "balance", balName, "▲", "high", balDesc, pick[role]);
+    }
+    fill("specCardsInf", "inf", "平衡构型");
+    fill("specCardsSen", "sen", "狗腿构型");
+    fill("specCardsEInf", "einf", "平衡构型");
+    fill("specCardsESen", "esen", "狗腿构型");
+    var ok = $("specOk");
+    if (ok) {
+      var ready = !!(pick.inf && pick.sen);
+      ok.disabled = !ready;
+      ok.textContent = ready ? "确认构型 · 开始对局" : "请分别选择步兵与哨兵构型";
+    }
+  }
+  function askSpec() {
+    state.phase = "spec";
+    state.specPick = { inf: null, sen: null, einf: "balance", esen: "balance" };
+    renderSpecModal();
+    var m = $("specMask");
+    if (m) m.hidden = false;
+    render();
+  }
+  function chooseSpec(sp, role) {
+    if (!state || state.phase !== "spec") return;
+    var roles = ["inf", "sen", "einf", "esen"];
+    role = roles.indexOf(role) >= 0 ? role : "inf";
+    state.specPick = state.specPick || { inf: null, sen: null, einf: "balance", esen: "balance" };
+    state.specPick[role] = sp === "tunnel" ? "tunnel" : "balance";
+    renderSpecModal();
+  }
+  function confirmSpec() {
+    if (!state || state.phase !== "spec") return;
+    var pick = state.specPick || {};
+    if (!pick.inf || !pick.sen) { toast("请分别选择步兵与哨兵构型"); return; }
+    state.units.forEach(function (u) {
+      if (u.type === "infantry") u.spec = u.side === "ally" ? pick.inf : (pick.einf || "balance");
+      if (u.type === "sentry") u.spec = u.side === "ally" ? pick.sen : (pick.esen || "balance");
+    });
+    var m = $("specMask");
+    if (m) m.hidden = true;
+    specLog();
+    startRoundOne();
+  }
+  function startRoundOne() {
+    lockMoveBudget();
+    state.actorIdx = firstActor();
+    enterBuy();
+  }
+
+  /* ================= 渲染 ================= */
+  var SVGS = {
+    infantry: '<rect x="11" y="11" width="26" height="26" rx="8" fill="url(#g)" stroke="currentColor" stroke-width="2"/><circle cx="19" cy="24" r="3" fill="currentColor"/><circle cx="29" cy="24" r="3" fill="currentColor"/>',
+    sentry: '<g transform="rotate(45 24 24)"><rect x="13" y="13" width="22" height="22" rx="4" fill="url(#g)" stroke="currentColor" stroke-width="2"/></g><circle cx="24" cy="24" r="3.6" fill="currentColor"/>',
+    heavy: '<path d="M24 5 40 15v18L24 43 8 33V15Z" fill="url(#g)" stroke="currentColor" stroke-width="2"/><path d="M15 20l4 5 5-7 5 7 4-5v7H15z" fill="currentColor" opacity=".85"/><circle cx="24" cy="33" r="2.6" fill="currentColor"/>'
+  };
+  var COLOR = {
+    ally: { infantry: "#3b82f6", sentry: "#3b82f6", heavy: "#3b82f6" },
+    enemy: { infantry: "#f43f5e", sentry: "#fb7185", heavy: "#e11d48" }
+  };
+
+  function tokenSvg(u) {
+    var c = COLOR[u.side][u.type];
+    var gid = "g-" + u.id;
+    return '<svg viewBox="0 0 48 48" style="color:' + c + '"><defs><linearGradient id="' + gid +
+      '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + c + '" stop-opacity=".55"/><stop offset="1" stop-color="' + c + '" stop-opacity=".14"/></linearGradient></defs><g>' +
+      SVGS[u.type].replace(/url\(#g\)/g, "url(#" + gid + ")") + "</g></svg>";
+  }
+
+  function render() {
+    if (!state) return;
+    state.visible = visibleEnemies();
+    renderBoard();
+    renderHud();
+    renderAction();
+    renderStats();
+    renderLog();
+    renderSteps();
+  }
+
+  function zoneClassOf(k) {
+    var cls = [];
+    if (SET.supplyAlly.has(k)) cls.push("supply-ally");
+    if (SET.supplyEnemy.has(k)) cls.push("supply-enemy");
+    if (SET.highland.has(k)) cls.push("highland");
+    if (SET.tunnel.has(k)) cls.push("tunnel");
+    if (SET.workbench.has(k)) cls.push("workbench");
+    var z = state.zones;
+    if (SET.center.has(k)) cls.push("capture", z.center === "ally" ? "capture-ally" : (z.center === "enemy" ? "capture-enemy" : ""));
+    if (SET.highC.has(k) || SET.highE.has(k)) {
+      var id = SET.highC.has(k) ? "highC" : "highE";
+      cls.push("capture", z[id] === "ally" ? "capture-ally" : (z[id] === "enemy" ? "capture-enemy" : ""));
+    }
+    return cls.filter(Boolean).join(" ");
+  }
+
+  function zoneTagOf(k) {
+    if (SET.workbench.has(k)) return '<span class="zone-tag wb">工作台</span>';
+    if (SET.supplyAlly.has(k)) return '<span class="zone-tag sup">我方补给</span>';
+    if (SET.supplyEnemy.has(k)) return '<span class="zone-tag sup-e">敌方补给</span>';
+    if (SET.highC.has(k)) return '<span class="zone-tag">C4 高地</span>';
+    if (SET.highE.has(k)) return '<span class="zone-tag">F5 高地</span>';
+    if (SET.center.has(k)) return '<span class="zone-tag">中央占领</span>';
+    if (SET.tunnel.has(k)) return '<span class="zone-tag tun">隧道</span>';
+    if (SET.highland.has(k)) return '<span class="zone-tag">高地</span>';
+    return "";
+  }
+
+  function renderBoard() {
+    var html = "";
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        var k = key(r, c);
+        var cls = zoneClassOf(k);
+        var legal = "";
+        var cur = actor();
+        if (state.phase === "move" && cur && !state.over && movesLeftOf(cur) > 0 && cur.power >= MOVE_COST) {
+          if (manhattan(cur, { r: r, c: c }) === 1 && canEnter(cur, r, c)) legal = "legal";
+        }
+        html += '<button class="cell ' + cls + " " + legal + '" data-r="' + r + '" data-c="' + c + '">' +
+          '<span class="coord">' + label(r, c) + "</span>" + zoneTagOf(k) + tokensIn(k) + "</button>";
+      }
+    }
+    $("board").innerHTML = html;
+  }
+
+  function tokensIn(k) {
+    var list = unitsAt(k).filter(function (u) {
+      return !(u.side === "enemy" && state.visible.indexOf(u) < 0);
+    });
+    if (!list.length) return "";
+    var m = list.length;
+    var out = "";
+    list.forEach(function (u, i) {
+      var size = m > 1 ? 36 : 46;
+      var lx = 50, ly = 44;
+      if (m === 2) {
+        lx = i === 0 ? 32 : 68;
+        ly = 46;
+      } else if (m >= 3) {
+        var ang = -Math.PI / 2 + i * (2 * Math.PI / m);
+        lx = 50 + Math.cos(ang) * 19;
+        ly = 46 + Math.sin(ang) * 19;
+      }
+      out += '<span class="token ' + (u.side === "ally" ? "player-token" : "enemy-token") +
+        '" style="left:' + lx.toFixed(1) + '%;top:' + ly.toFixed(1) + '%;width:' + size + '%;height:' + size + '%;opacity:' + (u.invincible > 0 ? ".8" : "1") + '">' +
+        tokenSvg(u) + "</span>";
+    });
+    if (list.some(function (u) { return u.invincible > 0; })) {
+      out += '<i class="unit-chip" style="top:2px;left:2px;transform:none"><i>无敌</i></i>';
+    }
+    if (m > 1) out += '<i class="stack-chip">×' + m + '</i>';
+    return out;
+  }
+
+
+  function renderHud() {
+    var html = "";
+    allies().forEach(function (u) {
+      var pct = Math.round(u.hp / u.maxHp * 100);
+      var cls = u.type === "heavy" ? "big" : (u.type === "sentry" ? "sentry" : "small");
+      var on = actor() === u && state.phase === "move";
+      html += '<div class="hp-wrap ' + (on ? "on" : "") + (u.alive ? "" : " dead-row") + '">' +
+        '<span class="hp-name">' + u.name + "</span>" +
+        '<span class="hp-track"><span class="hp-fill ' + cls + '" style="width:' + pct + '%"></span></span>' +
+        '<span class="hp-text">' + u.hp + " / " + u.maxHp + "</span>" +
+        (u.alive
+          ? '<span class="ammo-text">弹 ' + u.ammo + "</span>" +
+            '<span class="heat-text ' + (u.overheat > 0 ? "hot" : "") + '">' +
+              (u.overheat > 0 ? "过热 " + u.overheat + " 回合" : (u.heatFull ? "满载 " : "热 ") + u.heat + "/" + heatCap(u)) + "</span>" +
+            (u.heatBuff > 0 ? '<span class="ammo-text buff hot-buff">热增益 ' + u.heatBuff + "</span>" : "") +
+            (u.defBuff > 0 ? '<span class="ammo-text buff def-buff">防增益 ' + u.defBuff + "</span>" : "") +
+            '<span class="ammo-text hp-power">功率 ' + u.power + "</span>" +
+            ((u.type === "infantry" || u.type === "sentry") ? '<span class="ammo-text hp-spec">' + specName(u) + "</span>" : "") +
+            (u.type === "heavy" && !u.assembled ? '<span class="hp-dead">未装</span>' : "") +
+            (u.invincible > 0 ? '<span class="hp-dead">无敌 ' + u.invincible + "</span>" : "") +
+            (u.noFire ? '<span class="hp-dead">禁火</span>' : "")
+          : '<span class="hp-dead">阵亡 · ' + Math.max(0, (u.diedRound + settings.reviveWait) - state.round) + " 回合后复活</span>") +
+        "</div>";
+    });
+    $("allyBars").innerHTML = '<div class="hud-col"><div class="hud-col-title">我方</div>' + html + "</div>" +
+      '<div class="hud-col enemy-col"><div class="hud-col-title">敌方（可见）</div>' + enemyBarsHtml() + "</div>";
+    renderStats();
+  }
+
+  /* 敌方血条：只显示当前可见的敌方单位，实时刷新 */
+  function enemyBarsHtml() {
+    var vis = (state.visible || []).filter(function (e) { return e.alive; });
+    if (!vis.length) return '<div class="hp-wrap"><span class="hp-name">—</span><span class="hp-text">暂无可见敌方</span></div>';
+    var out = "";
+    vis.slice().sort(function (a, b) { return a.id < b.id ? -1 : 1; }).forEach(function (e) {
+      var pct = Math.round(e.hp / e.maxHp * 100);
+      out += '<div class="hp-wrap enemy-row">' +
+        '<span class="hp-name">' + e.name + "</span>" +
+        '<span class="hp-track"><span class="hp-fill enemy" style="width:' + pct + '%"></span></span>' +
+        '<span class="hp-text">' + e.hp + " / " + e.maxHp + "</span>" +
+        '<span class="ammo-text">' + lab(key(e.r, e.c)) + "</span>" +
+        (e.invincible > 0 ? '<span class="hp-dead">无敌 ' + e.invincible + "</span>" : "") +
+        (e.noFire ? '<span class="hp-dead">禁火</span>' : "") +
+        (e.type === "heavy" && !e.assembled ? '<span class="hp-dead">未装</span>' : "") +
+        "</div>";
+    });
+    return out;
+  }
+
+  function renderStats() {
+    var zc = { ally: 0, enemy: 0 };
+    CAPTURES.forEach(function (z) { if (state.zones[z.id] !== "none") zc[state.zones[z.id]]++; });
+    $("stCtl").textContent = state.ctlAlly + " : " + state.ctlEnemy;
+    $("badgeCtl").textContent = state.ctlAlly + " : " + state.ctlEnemy;
+    $("stZones").textContent = zc.ally + " : " + zc.enemy;
+    $("stRound").textContent = state.round + " / " + MAX_ROUND;
+    $("badgeRound").textContent = state.round + " / " + MAX_ROUND;
+    $("stGold").textContent = state.gold;
+    $("seedGold").textContent = state.gold;
+    $("stDealt").textContent = state.stats.dealt;
+    $("stAlive").textContent = aliveOf("ally").length + " : " + aliveOf("enemy").length;
+    $("phaseHint").textContent = phaseName(state.phase);
+    $("actionHint").textContent = phaseName(state.phase);
+  }
+
+  function renderSteps() {
+    var order = ["buy", "move", "terrain", "enemy", "display", "interact"];
+    var cur = order.indexOf(state.phase === "resolve" ? "interact"
+      : (state.phase === "qte" || state.phase === "assemble") ? "move" : state.phase);
+    var steps = document.querySelectorAll(".step");
+    for (var i = 0; i < steps.length; i++) {
+      var on = i === cur;
+      var done = cur >= 0 && i < cur;
+      steps[i].className = "step" + (on ? " on" : "") + (done ? " done" : "");
+    }
+  }
+
+  function renderLog() {
+    var el = $("logList");
+    if (!state.log.length) { el.innerHTML = '<div class="log-empty">等待第 1 回合开始…</div>'; return; }
+    el.innerHTML = state.log.map(function (l) {
+      return '<div class="log-item ' + l.cls + '">' + l.html + "</div>";
+    }).join("");
+    el.scrollTop = 0;
+  }
+
+  function phaseName(p) {
+    return { spec: "选择构型", move: "移动阶段", terrain: "地形判定", enemy: "敌方移动", display: "显示环节", buy: "购买环节", interact: "交互环节", resolve: "开火结算", roundEnd: "回合结算", over: "战斗结束" }[p] || p;
+  }
+
+  /* ================= 行动面板 ================= */
+  function actor() {
+    var u = state.units[state.actorIdx];
+    if (u && u.side === "ally" && !u.ai && u.alive) return u;
+    var cand = state.units.find(function (x) { return x.side === "ally" && !x.ai && x.alive; });
+    if (cand) state.actorIdx = state.units.indexOf(cand);
+    return cand || null;
+  }
+  function firstActor() {
+    var cand = state.units.find(function (x) { return x.side === "ally" && !x.ai && x.alive; });
+    return cand ? state.units.indexOf(cand) : 0;
+  }
+  function playerUnits() {
+    return state.units.filter(function (u) { return u.side === "ally" && !u.ai; });
+  }
+
+  function allyTabs(mode) {
+    var html = '<div class="ally-tabs">';
+    allies().forEach(function (u, i) {
+      var cls = u.type === "heavy" ? "big" : (u.type === "sentry" ? "sentry" : "small");
+      var on = (mode === "move" ? actor() === u : state.units[state.actorIdx] === u);
+      var doneCls = "";
+      if (mode === "move") doneCls = (u.done || movesLeftOf(u) <= 0 || !u.alive) ? " done" : "";
+      else doneCls = (u.acted || !u.alive) ? " done" : "";
+      var pickable = "";
+      if (!u.ai && u.alive) {
+        if (mode === "move" && !u.done && movesLeftOf(u) > 0) pickable = " pickable";
+        if (mode === "interact" && !u.acted) pickable = " pickable";
+      }
+      html += '<button class="ally-tab ' + cls + (u.ai ? " ai" : "") + (on ? " on" : "") + doneCls + pickable +
+        '" data-act="pick" data-id="' + u.id + '"><i class="dot"></i>' + u.name +
+        (u.ai ? " AI" : "") + '<span class="hp">' + (u.alive ? u.hp : "阵亡") + "</span></button>";
+    });
+    return html + "</div>";
+  }
+
+  function renderAction() {
+    var el = $("actionBody"), ph = state.phase;
+    if (state.over) { el.innerHTML = '<div class="act-note">对局结束，点「再来一局」重开。</div>'; return; }
+
+    if (ph === "move") {
+      var u = actor();
+      if (!u) { el.innerHTML = '<div class="act-note">没有可操作的己方单位。</div>'; return; }
+      var mv = movesLeftOf(u);
+      el.innerHTML = allyTabs("move") +
+        '<div class="act-note">当前操作 <b>' + u.name + "</b>：点击相邻地块移动（四向 1 格），<b>移动不消耗功率</b>。剩余移动 <b>" +
+        mv + "</b> 次 · 功率 <b>" + u.power + "</b>" + (mv <= 0 ? "（本回合已走完）" : "") + "</div>" +
+        '<div class="btn-row"><button class="btn ghost" data-act="finish-move">结束该单位移动</button></div>' +
+        '<div class="next-hint">本回合移动上限 <b>' + (u.moveBudget == null ? maxMovesFor(u) : u.moveBudget) + '</b> 次（由回合开始时的功率决定）；工作台 A1/H8 仅重装可进入；' +
+        ((u.type === "infantry" || u.type === "sentry")
+          ? (u.name + "当前为 <b>" + specName(u) + "</b> 构型：" +
+             (u.spec === "tunnel" ? "只能穿过隧道（C1 / F8），无法进入高地。" : "只能穿过高地，相邻高地之间不重复判定，无法进入隧道。"))
+          : (u.type === "heavy" ? "重装无法进入隧道与高地。" : "踏入高地 / 隧道会在下一阶段做地形判定。")) +
+        "</div>";
+      return;
+    }
+
+    if (ph === "terrain") {
+      el.innerHTML = '<div class="act-note">正在结算地形通过判定：<b>功率越高，QTE 判定区越宽</b>。失败会退回移动前的地块。</div>';
+      return;
+    }
+
+    if (ph === "enemy") {
+      el.innerHTML = '<div class="act-note">敌方单位正在移动，靠近占领区与我方单位…</div>';
+      return;
+    }
+
+    if (ph === "display") {
+      var vis = state.visible;
+      el.innerHTML = allyTabs("move") +
+        '<div class="act-note">本回合可见敌方单位 <b>' + vis.length + "</b> 个" +
+        (vis.length ? "：" + vis.map(function (e) { return e.name + " @" + label(e.r, e.c); }).join("、") : "（视野内没有敌人）") +
+        "</div><div class=\"next-hint\">显示条件：与我方任一单位同行 / 同列 / 同对角，且连线不经过高地或隧道。</div>";
+      return;
+    }
+
+    if (ph === "buy") {
+      el.innerHTML = buyHtml();
+      return;
+    }
+
+    if (ph === "interact") {
+      var mu = state.units[state.actorIdx];
+      if (!mu || mu.side !== "ally" || mu.ai) {
+        el.innerHTML = '<div class="act-note">结算中…</div>';
+        return;
+      }
+      el.innerHTML = interactHtml(mu);
+      return;
+    }
+
+    if (ph === "resolve") {
+      el.innerHTML = checkHtml();
+      return;
+    }
+
+    if (ph === "roundEnd") {
+      el.innerHTML = '<div class="act-note">回合结算：占领判定、控制度变化、复活倒计时…</div>';
+      return;
+    }
+  }
+
+  /* ---------- 购买 ---------- */
+  function ammoPrice(u) { return u.type === "heavy" ? settings.bigPrice : settings.smallPrice; }
+  /* 补给区外补给 1.5 倍（按整单向上取整） */
+  function ammoMul(u) { return onSupply(u) ? 1 : 1.5; }
+  function packCost(u, packs) { return Math.ceil(packs * ammoPrice(u) * ammoMul(u)); }
+  function maxPacks(u) { var unit = ammoPrice(u) * ammoMul(u); return Math.max(0, Math.floor(state.gold / unit)); }
+  function ammoPack(u) { return u.type === "heavy" ? BIG_PACK : SMALL_PACK; }
+
+  function buyHtml() {
+    var html = '<div class="gold-box"><span>金币</span><b>' + state.gold + "</b></div>";
+    html += '<div class="act-note" style="margin-top:12px">小弹丸 <b>' + settings.smallPrice + " 金 / " + SMALL_PACK +
+      " 发</b> · 大弹丸 <b>" + settings.bigPrice + " 金 / " + BIG_PACK + " 发</b> · 立即复活 <b>" + settings.reviveCost +
+      " 金</b>。<b>补给区外</b>补给价格为 <b>1.5 倍</b>（整单向上取整）。</div>";
+    allies().forEach(function (u) {
+      var price = ammoPrice(u), pack = ammoPack(u);
+      html += '<div class="buy-card ' + (u.type === "heavy" ? "big" : "") + '">' +
+        '<div class="buy-head"><span class="bn">' + u.name + '</span><span class="hp">弹药 <b>' + u.ammo + " 发</b></span></div>" +
+        '<div class="buy-sub">' + (u.type === "heavy" ? "大弹丸" : "小弹丸") + " · 每发 " + u.dmg + " 点 · 1 包 = " + pack + " 发" +
+        '<span class="mul-badge ' + (onSupply(u) ? "in" : "out") + '">' + (onSupply(u) ? "补给区内 · " + price + " 金/包"
+          : "补给区外 ×1.5 · " + Math.ceil(price * 1.5) + " 金/包") + "</span></div>";
+      if (u.alive) {
+        html += '<div class="btn-row">';
+        [1, 5, 10].forEach(function (p) {
+          var cost = packCost(u, p);
+          html += '<button class="btn ghost sm" data-act="buy" data-id="' + u.id + '" data-packs="' + p + '"' +
+            (state.gold < cost ? " disabled" : "") + ">+" + p + " 包<span class=\"sub\">" + cost + " 金</span></button>";
+        });
+        var maxP = maxPacks(u);
+        html += '<button class="btn ghost sm" data-act="buy" data-id="' + u.id + '" data-packs="' + Math.max(1, maxP) + '"' +
+          (maxP < 1 ? " disabled" : "") + ">全买<span class=\"sub\">" + packCost(u, Math.max(1, maxP)) + " 金</span></button></div>";
+      } else {
+        var wait = Math.max(0, u.diedRound + settings.reviveWait - state.round);
+        html += '<div class="btn-row"><button class="btn danger sm" data-act="revive" data-id="' + u.id + '"' +
+          (state.gold < settings.reviveCost ? " disabled" : "") + ">立即复活<span class=\"sub\">" + settings.reviveCost +
+          " 金</span></button><span class=\"next-hint\" style=\"margin:0\">自然复活还有 " + wait + " 回合</span></div>";
+      }
+      html += "</div>";
+    });
+    html += '<div class="btn-row" style="margin-top:14px">' +
+      '<button class="btn primary" data-act="finish-buy">结束采购 · 进入移动</button>' +
+      '<button class="btn quiet" data-act="skip-buy">跳过采购</button></div>';
+    return html;
+  }
+
+  /* ---------- 交互 ---------- */
+  function targetTiles() {
+    var map = {};
+    state.visible.forEach(function (e) {
+      var k = key(e.r, e.c);
+      (map[k] = map[k] || []).push(e);
+    });
+    return map;
+  }
+
+  function interactHtml(u) {
+    var html = allyTabs("interact");
+    if (!u.alive) { return html + '<div class="act-note">该单位已阵亡，无法交互。</div>'; }
+    if (u.acted) {
+      return html + '<div class="act-note"><b>' + u.name + '</b> 本回合已行动（' +
+        (u.shotPlan ? "攻击 " + lab(u.shotPlan.targetKey) + " · " + u.shotPlan.n + " 发" : (u.evading ? "规避" : "不交互")) + "）。</div>";
+    }
+    var tiles = targetTiles();
+    var keys = Object.keys(tiles);
+    var myK = key(u.r, u.c);
+    var onWb = SET.workbench.has(myK) && onSupply(u);
+    html += '<div class="act-note">当前操作 <b>' + u.name + "</b> · 弹药 <b>" + u.ammo + "</b> · 功率 <b>" + u.power +
+      "</b> · 闪避 <b>" + Math.round(dodgeOf(u) * 100) + "%</b>" + (u.evading ? "（规避中）" : "") + "</div>";
+
+    if (u.type === "heavy" && !u.assembled) {
+      html += '<div class="act-note">重装尚未装配发射单元：站在<b>己方工作台（A1）</b>执行装配，进入装配 QTE（<b>判定区固定 20% 宽</b>，与功率无关），指针停在绿色判定区内即成功，当回合即可发射大弹丸。</div>';
+      if (onWb) {
+        html += '<div class="btn-row"><button class="btn primary" data-act="assemble" data-id="' + u.id + '">装配发射单元</button></div>';
+      }
+    }
+
+    if (!keys.length) {
+      html += '<div class="act-note">视野内没有可攻击的敌方单位。</div>';
+    } else {
+      html += '<div class="field-label" style="margin-top:6px"><span>攻击目标</span><span class="muted">显示且连线可见</span></div><div class="target-list">';
+      keys.forEach(function (k) {
+        var list = tiles[k];
+        var d = manhattan(u, parseKey(k));
+        var t0 = list[0];
+        var ph2 = Math.round(hitOf(u) * (1 - dodgeOf(t0)) * 100);
+        html += '<button class="target" data-act="target" data-key="' + k + '"><span class="tid">' +
+          list.map(function (e) { return e.name; }).join("/") + (list.length > 1 ? " ×" + list.length : "") +
+          '</span><span class="thp">' + lab(k) + " · 距离 " + d + " · 实命中 " + ph2 + "% · HP " +
+          list.map(function (e) { return e.hp; }).join("/") + "</span></button>";
+      });
+      html += "</div>";
+      var maxN = Math.min(ammoCap(u), u.ammo);
+      var minN = Math.min(u.min, maxN);
+      if (maxN >= 1) {
+        html += '<div class="field-label" style="margin-top:10px"><span>弹丸数量</span><span class="val"><b id="pelletVal">' +
+          minN + "</b> 发 × " + u.dmg + " 点</span></div>" +
+          '<input type="range" id="pelletRange" min="' + Math.max(1, minN) + '" max="' + Math.max(1, maxN) + '" step="1" value="' + Math.max(1, minN) + '" />';
+      }
+    }
+
+    html += '<div class="btn-row" style="margin-top:12px">' +
+      '<button class="btn primary" data-act="attack"' + (keys.length && canFire(u) ? "" : " disabled") + ">攻击</button>" +
+      '<button class="btn ghost" data-act="evade">' + (u.evading ? "维持规避（-" + EVADE_KEEP + " 功率）" : "进入规避（-" + EVADE_ENTER + " 功率）") + "</button>" +
+      '<button class="btn quiet" data-act="skip">不交互</button></div>';
+    if (!canFire(u)) {
+      html += '<div class="next-hint" style="color:#fb7185">当前无法开火：' +
+        (u.overheat > 0 ? "过热中" : (u.heatFull ? "满载" : (u.noFire ? "复活禁火" : (u.ammo <= 0 ? "弹药耗尽" : (u.type === "heavy" && !u.assembled ? "未装配" : "—"))))) + "。</div>";
+    }
+    return html;
+  }
+
+  /* ---------- 结算面板 ---------- */
+  function checkHtml() {
+    var html = '<div class="act-note">开火结算中：按双方<b>总发弹量</b>轮流判定，发弹多的一方先手。</div>';
+    html += '<div class="zone-chips">';
+    CAPTURES.forEach(function (z) {
+      var own = state.zones[z.id];
+      html += '<span class="zone-chip ' + (own === "ally" ? "ally" : own === "enemy" ? "enemy" : "") + '">' +
+        z.name + " <b>" + (own === "ally" ? "我方" : own === "enemy" ? "敌方" : "未占领") + "</b></span>";
+    });
+    return html + "</div>";
+  }
+
+  /* ---------- 哨兵 AI 移动 ---------- */
+  /* 从某单位出发、只走「它能进的地块」的可达集合（含起点） */
+  function reachableFrom(u) {
+    var reach = {}, queue = [{ r: u.r, c: u.c }];
+    reach[key(u.r, u.c)] = true;
+    while (queue.length) {
+      var cur = queue.shift();
+      var nb = n4(cur.r, cur.c);
+      for (var i = 0; i < nb.length; i++) {
+        var p = nb[i], k = key(p.r, p.c);
+        if (reach[k]) continue;
+        if (!canEnter(u, p.r, p.c)) continue;
+        reach[k] = true;
+        queue.push(p);
+      }
+    }
+    return reach;
+  }
+
+  /* 占领区目标过滤：进不去的地块不选；过洞构型额外排除高地占领区（C4 / F5） */
+  function captureAllowed(u, k) {
+    var p = parseKey(k);
+    if (!canEnter(u, p.r, p.c)) return false;
+    if (specKind(u) === "tunnel" && SET.highland.has(k)) return false;
+    return true;
+  }
+
+  function allyGoal(u) {
+    var best = null, bd = 1e9;
+    var reach = reachableFrom(u);          /* 去过不了的地方会原地卡死，先筛可达 */
+    CAPTURES.forEach(function (z) {
+      if (state.zones[z.id] === "ally") return;
+      z.cells.forEach(function (k) {
+        if (!reach[k]) return;
+        if (!captureAllowed(u, k)) return;
+        var p = parseKey(k);
+        var d = manhattan(u, p);
+        if (d < bd) { bd = d; best = p; }
+      });
+    });
+    if (best) return best;
+    var vis = visibleEnemies();
+    if (vis.length) {
+      var near = null, nd = 1e9;
+      vis.forEach(function (e) {
+        var d = manhattan(u, e);
+        if (d < nd) { nd = d; near = e; }
+      });
+      return near;
+    }
+    return null;
+  }
+
+  function nearestSupply(u) {
+    var set = u.side === "ally" ? SET.supplyAlly : SET.supplyEnemy;
+    var best = null, bd = 1e9;
+    set.forEach(function (k) {
+      var p = parseKey(k);
+      var d = manhattan(u, p);
+      if (d < bd) { bd = d; best = p; }
+    });
+    return best;
+  }
+
+  /* AI 单步推进：遇到「需要判定」的地形就停在那块上，把剩余行动力记在 u.aiStepsLeft，
+     等判定结束（applyQte）后再继续走，避免「走完所有格子才判定 / 判定失败直接丢掉剩余移动」。 */
+  function sentryAdvance(u) {
+    var steps = 0, halted = false;
+    while ((u.aiStepsLeft || 0) > 0 && u.power >= MOVE_COST) {
+      var goal = u.noFire ? nearestSupply(u) : allyGoal(u);
+      if (!goal) break;
+      var st = stepToward(u, goal);
+      if (!st) break;
+      var here = terrainKind(key(u.r, u.c)), there = terrainKind(key(st.r, st.c));
+      if (u.qteBlocked && there) break;     /* 本回合判定失败：剩余行动力只走平地，不再穿地形 */
+      var needQ = qteNeeded(u, here, there);
+      u.from = { r: u.r, c: u.c };
+      u.r = st.r; u.c = st.c;
+      u.power -= MOVE_COST;
+      u.cover = false;
+      u.aiStepsLeft = (u.aiStepsLeft || 0) - 1;
+      steps++;
+      if (needQ) {
+        u.needQte = true;
+        u.qteDoneThisTurn = true;
+        halted = true;
+        break;                       /* 停在待判定地形上，交判定阶段 */
+      }
+    }
+    if (steps) {
+      addLog(idxTag("M") + '<span class="log-body"><span class="pill ai">哨兵 AI</span>' +
+        (u.noFire ? "返回补给区 " : "前进 ") + "<b>" + steps + "</b> 格 → " + label(u.r, u.c) +
+        (halted ? '（待地形判定，剩余 ' + (u.aiStepsLeft || 0) + " 次移动）" : "") + "</span>");
+    }
+    return steps;
+  }
+
+  function sentryMoveAI() {
+    allies().filter(function (u) { return u.ai && u.alive; }).forEach(function (u) {
+      u.aiStepsLeft = maxMovesFor(u);            /* 本回合行动力 */
+      var steps = sentryAdvance(u);
+      if (!steps && u.noFire && onSupply(u)) {
+        addLog(idxTag("M") + '<span class="log-body"><span class="pill ev">补给</span>哨兵已在补给区待命</span>');
+      }
+    });
+  }
+
+  function beginRound() {
+    roundGuard++;
+    state.roundDmg = { dealt: 0, taken: 0 };
+    lockMoveBudget();
+    state.actorIdx = firstActor();
+    enterBuy();
+  }
+
+  /* ================= 移动 ================= */
+  function terrainKind(k) {
+    if (SET.tunnel.has(k)) return "tunnel";
+    if (SET.highland.has(k)) return "highland";
+    return null;
+  }
+  /* 步兵构型：过洞只能走隧道、平衡只能走高地；其他兵种不受限 */
+  function specKind(u) {
+    if (u.type !== "infantry" && u.type !== "sentry") return null;
+    return u.spec === "tunnel" ? "tunnel" : "highland";
+  }
+  function specName(u) {
+    if (u.spec === "tunnel") return "过洞";
+    return u.type === "sentry" ? "狗腿" : "平衡";
+  }
+  function canEnter(u, r, c) {
+    var k = key(r, c);
+    if (SET.workbench.has(k) && u.type !== "heavy") return false;
+    if (u.type === "heavy" && (SET.tunnel.has(k) || SET.highland.has(k))) return false;
+    var own = specKind(u);
+    if (own === "tunnel" && SET.highland.has(k)) return false;
+    if (own === "highland" && SET.tunnel.has(k)) return false;
+    return true;
+  }
+  function enterBlockMsg(u, r, c) {
+    var k = key(r, c), own = specKind(u);
+    if (SET.workbench.has(k) && u.type !== "heavy") return "工作台仅重装可进入";
+    if (u.type === "heavy" && (SET.tunnel.has(k) || SET.highland.has(k))) return "重装无法进入隧道与高地";
+    var nm = u.type === "sentry" ? "狗腿" : "平衡";
+    if (own === "tunnel" && SET.highland.has(k)) return "过洞构型：" + u.name + "无法进入高地";
+    if (own === "highland" && SET.tunnel.has(k)) return nm + "构型：" + u.name + "无法进入隧道";
+    return "无法进入该地块";
+  }
+  /* 同类地形之间移动不重复判定（高地→相邻高地、隧道→相邻隧道） */
+  function qteNeeded(u, here, there) {
+    if (!there) return false;
+    if (here === there) return false;
+    if (u.qteDoneThisTurn) return false;   /* 每回合首次踏入地形才判定 */
+    var own = specKind(u);
+    if (own && there !== own) return false;
+    return true;
+  }
+
+  function moveTo(r, c) {
+    if (state.phase !== "move" || state.over) return;
+    var u = actor();
+    if (!u || !u.alive || movesLeftOf(u) <= 0) return;
+    if (r < 0 || r > SIZE - 1 || c < 0 || c > SIZE - 1) return;
+    if (manhattan(u, { r: r, c: c }) !== 1) { toast("只能移动到相邻地块"); return; }
+    if (!canEnter(u, r, c)) { toast(enterBlockMsg(u, r, c)); return; }
+    if (u.power < MOVE_COST) { toast("功率不足，无法继续移动"); return; }
+    u.from = { r: u.r, c: u.c };
+    u.r = r; u.c = c;
+    u.power -= MOVE_COST;
+    u.movesUsed = (u.movesUsed || 0) + 1;
+    var here = terrainKind(key(u.from.r, u.from.c)), there = terrainKind(key(r, c));
+    u.needQte = qteNeeded(u, here, there);
+    /* 相邻同类地形之间移动：保留原有掩护，不重新判定 */
+    u.cover = (!!there && here === there) ? u.cover : false;
+    addLog(idxTag("M") + '<span class="log-body"><span class="pill move">移动</span>' + u.name + " → <b>" + label(r, c) +
+      "</b> · 剩余 " + movesLeftOf(u) + " 次 · 功率 " + u.power +
+      (u.needQte ? " · 待地形判定" : "") + "</span>");
+    /* 首次踏入地形：就地立即判定，判定结束后仍保留剩余移动机会 */
+    if (u.needQte) {
+      state.phase = "qte";
+      u.qteDoneThisTurn = true;
+      render();
+      startQte(u, "move");
+      return;
+    }
+    grantTerrainBuff(u);
+    if (movesLeftOf(u) <= 0) { u.done = true; }
+    if (u.done) nextMover();
+    render();
+  }
+
+  function finishUnitMove() {
+    var u = actor();
+    if (!u) return;
+    u.done = true;
+    u.movesUsed = 99;
+    addLog(idxTag("M") + '<span class="log-body"><span class="pill idle">待命</span>' + u.name + " 结束移动（原地停留 " +
+      label(u.r, u.c) + "）</span>");
+    nextMover();
+    render();
+  }
+
+  function nextMover() {
+    var cand = state.units.find(function (u) {
+      return u.side === "ally" && !u.ai && u.alive && !u.done && movesLeftOf(u) > 0;
+    });
+    if (!cand) { startTerrainPhase(); return; }
+    state.actorIdx = state.units.indexOf(cand);
+    render();
+  }
+
+  /* ================= 地形判定 ================= */
+  function startTerrainPhase() {
+    if (state.phase !== "move") return;
+    state.phase = "terrain";
+    var units = state.units.filter(function (u) { return u.alive && u.needQte; });
+    state.qteQueue = units.slice();
+    render();
+    nextQte();
+  }
+
+  function nextQte() {
+    if (!state.qteQueue || !state.qteQueue.length) {
+      addLog(idxTag("Q") + '<span class="log-body"><span class="pill qte">地形</span>本回合没有需要判定的单位</span>');
+      later(function () { enterEnemyMove(); }, 400);
+      return;
+    }
+    var u = state.qteQueue.shift();
+    if (!u.alive || !u.needQte) { nextQte(); return; }
+    if (u.side === "ally" && !u.ai) { startQte(u); }
+    else { aiQte(u); }
+  }
+
+  function aiQteRate(u) {
+    /* AI 地形判定成功率：40% + 功率 × 0.4（功率 0→40%，50→60%，100→80%） */
+    return clamp(40 + u.power * 0.4, 5, 95) / 100;
+  }
+  function aiQte(u) {
+    var p = aiQteRate(u);
+    var ok = rnd() < p;
+    applyQte(u, ok, "AI 判定 " + Math.round(p * 100) + "%");
+    later(nextQte, 420);
+  }
+
+  function applyQte(u, ok, how) {
+    u.needQte = false;
+    if (ok) {
+      u.cover = true;
+      addLog(idxTag("Q") + '<span class="log-body"><span class="pill qte">判定</span>' + u.name + " · " + how + " · <b>通过</b> · 留在地形 " + label(u.r, u.c) + "（掩护 +10% 闪避）</span>");
+      grantTerrainBuff(u);
+    } else {
+      var back = u.from || { r: u.r, c: u.c };
+      u.r = back.r; u.c = back.c;
+      u.cover = false;
+      /* 我方可再次尝试（重新触发判定）；AI 本回合不再重复判定，避免刚退回来又撞上去死循环 */
+      u.qteDoneThisTurn = u.ai ? true : false;
+      if (u.ai) u.qteBlocked = true;   /* 本回合剩余行动力不再穿越地形，下回合重新判定 */
+      addLog(idxTag("Q") + '<span class="log-body"><span class="pill qte">判定</span>' + u.name + " · " + how + " · <b>失败</b> · 退回 " + label(u.r, u.c) + "</span>");
+    }
+    /* AI 哨兵：判定结束后把剩余行动力继续用完（失败也不会白丢移动机会） */
+    if (u.ai && u.alive && (u.aiStepsLeft || 0) > 0) {
+      later(function () { sentryAdvance(u); render(); }, 80);
+    }
+    render();
+  }
+
+  function startQte(u, mode) {
+    state.qteUnit = u;
+    var zoneW = clamp(settings.qteBase + u.power * 0.16, 8, 60);
+    var center = 25 + rnd() * 50;
+    qteCtx = { u: u, mode: mode || "phase", pos: 0, dir: 1, center: center, width: zoneW, active: true };
+    $("qteLayer").hidden = false;
+    $("qteTitle").textContent = u.name + " · 地形通过判定";
+    $("qteDesc").innerHTML = "光标进入<b>绿色判定区</b>时按下 <b>空格</b> 或点击「锁定」。<b>功率越高判定区越宽</b>；成功留在地形地块并获得掩护，失败退回移动前的地块。";
+    $("qteZone").style.left = (center - zoneW / 2) + "%";
+    $("qteZone").style.width = zoneW + "%";
+    $("qteResult").textContent = "";
+    animQte();
+  }
+
+  function animQte() {
+    if (!qteCtx || !qteCtx.active) return;
+    qteCtx.pos += qteCtx.dir * 1.4;
+    if (qteCtx.pos >= 100) { qteCtx.pos = 100; qteCtx.dir = -1; }
+    if (qteCtx.pos <= 0) { qteCtx.pos = 0; qteCtx.dir = 1; }
+    $("qteMark").style.left = qteCtx.pos + "%";
+    rafId = requestAnimationFrame(animQte);
+  }
+
+  function lockQte() {
+    if (!qteCtx || !qteCtx.active) return;
+    qteCtx.active = false;
+    cancelAnimationFrame(rafId);
+    var mode = qteCtx.mode || "phase";
+    var u = qteCtx.u;
+
+    if (mode === "assemble") {
+      /* 装配判定：指针停在绿色判定区内即成功（判定区固定 20% 宽，与功率无关） */
+      var okA = Math.abs(qteCtx.pos - qteCtx.center) <= qteCtx.width / 2;
+      $("qteMark").style.left = qteCtx.pos + "%";
+      $("qteResult").textContent = okA ? "装配成功 · 已装配" : "装配失败 · 保持未装配";
+      $("qteResult").style.color = okA ? "#34d399" : "#fb7185";
+      finishAssemble(u, okA);
+      setTimeout(function () { $("qteLayer").hidden = true; qteCtx = null; }, 640);
+      return;
+    }
+
+    var ok = Math.abs(qteCtx.pos - qteCtx.center) <= qteCtx.width / 2;
+    $("qteResult").textContent = ok ? "判定通过 · 留在地形" : "判定失败 · 退回原地";
+    $("qteResult").style.color = ok ? "#34d399" : "#fb7185";
+    applyQte(u, ok, "QTE " + Math.round(qteCtx.pos) + "%");
+    setTimeout(function () {
+      $("qteLayer").hidden = true;
+      qteCtx = null;
+      if (mode === "move") {
+        /* 就地判定结束：回到移动阶段，剩余移动次数不扣 */
+        state.phase = "move";
+        if (movesLeftOf(u) <= 0) { u.done = true; nextMover(); }
+        else render();
+        return;
+      }
+      nextQte();
+    }, 700);
+  }
+
+  /* ================= 敌方移动 ================= */
+  function enemyWorkbench(e) {
+    var best = null, bd = 1e9;
+    SET.workbench.forEach(function (k) {
+      var p = parseKey(k);
+      if (e.side === "enemy" && !SET.supplyEnemy.has(k)) return;
+      if (e.side === "ally" && !SET.supplyAlly.has(k)) return;
+      var d = manhattan(e, p);
+      if (d < bd) { bd = d; best = p; }
+    });
+    return best;
+  }
+
+  function enterEnemyMove() {
+    if (state.over) return;
+    if (state.phase !== "terrain") return;
+    state.phase = "enemy";
+    render();
+    var moved = 0, stayed = 0;
+    enemies().forEach(function (e) {
+      if (!e.alive) return;
+      var steps = 0;
+      var needAsm = e.type === "heavy" && !e.assembled;
+      while (steps < maxMovesFor(e) && e.power >= MOVE_COST) {
+        var goal = needAsm ? enemyWorkbench(e) : enemyGoal(e);
+        if (!goal) break;
+        var step = stepToward(e, goal);
+        if (!step) break;
+        e.from = { r: e.r, c: e.c };
+        e.r = step.r; e.c = step.c;
+        e.power -= MOVE_COST;
+        e.cover = false;
+        e.needQte = SET.terrain.has(key(e.r, e.c));
+        steps++;
+      }
+      if (e.type === "heavy" && !e.assembled && SET.workbench.has(key(e.r, e.c))) {
+        var okAsm = rnd() < 0.30;
+        if (okAsm) {
+          e.assembled = true;
+          addLog(idxTag("E") + '<span class="log-body"><span class="pill ai">敌方</span>' + e.name + " 在 " +
+            label(e.r, e.c) + " <b>装配成功</b>（30% 判定）· 下回合起可发射大弹丸</span>");
+        } else {
+          addLog(idxTag("E") + '<span class="log-body"><span class="pill ai">敌方</span>' + e.name + " 在 " +
+            label(e.r, e.c) + " 装配失败（30% 判定）· 保持未装配</span>");
+        }
+      }
+      if (steps) moved++; else stayed++;
+    });
+    addLog(idxTag("E") + '<span class="log-body"><span class="pill move">敌方</span>移动：<b>' + moved + "</b> 名前进，<b>" +
+      stayed + "</b> 名原地</span>");
+    render();
+    later(function () {
+      var qte = state.units.filter(function (u) { return u.alive && u.side === "enemy" && u.needQte; });
+      state.qteQueue = qte.slice();
+      runEnemyQte();
+    }, 420);
+  }
+
+  function runEnemyQte() {
+    if (!state.qteQueue || !state.qteQueue.length) { enterDisplay(); return; }
+    var u = state.qteQueue.shift();
+    if (!u.alive || !u.needQte) { runEnemyQte(); return; }
+    var ok = rnd() < (40 + u.power * 0.4) / 100;
+    applyQte(u, ok, "AI 判定");
+    later(runEnemyQte, 220);
+  }
+
+  function enemyGoal(e) {
+    var best = null, bd = 1e9;
+    var reach = reachableFrom(e);
+    CAPTURES.forEach(function (z) {
+      if (state.zones[z.id] === "enemy") return;
+      z.cells.forEach(function (k) {
+        if (!reach[k]) return;
+        if (!captureAllowed(e, k)) return;
+        var p = parseKey(k);
+        var d = manhattan(e, p);
+        if (d < bd) { bd = d; best = p; }
+      });
+    });
+    if (best) return best;
+    var near = null, nd = 1e9;
+    aliveOf("ally").forEach(function (a) {
+      var d = manhattan(e, a);
+      if (d < nd) { nd = d; near = a; }
+    });
+    return near;
+  }
+
+  /* 广度优先寻路：绕开「无法进入」的地形，取路径上的第一步。
+     旧实现只看「能缩短曼哈顿距离的相邻格」，遇到凹形地形会在两格之间来回振荡（卡死）。 */
+  function stepToward(u, target) {
+    var sk = key(u.r, u.c), gk = key(target.r, target.c);
+    if (sk === gk) return null;
+    var prev = {}, seen = {};
+    prev[sk] = null;
+    seen[sk] = true;
+    var queue = [{ r: u.r, c: u.c }], found = null, best = null, bd = 1e9;
+    while (queue.length) {
+      var cur = queue.shift();
+      var cd = Math.abs(cur.r - target.r) + Math.abs(cur.c - target.c);
+      if (cd < bd) { bd = cd; best = cur; }
+      if (cur.r === target.r && cur.c === target.c) { found = cur; break; }
+      var nb = n4(cur.r, cur.c);
+      for (var i = 0; i < nb.length; i++) {
+        var p = nb[i], k = key(p.r, p.c);
+        if (seen[k]) continue;
+        if (!canEnter(u, p.r, p.c)) continue;
+        seen[k] = true;
+        prev[k] = cur;
+        queue.push(p);
+      }
+    }
+    if (!found) found = best;             /* 目标不可达：朝最接近的可达格走，避免站着不动 */
+    var step = found;
+    while (true) {
+      var pv = prev[key(step.r, step.c)];
+      if (!pv) return null;
+      if (pv.r === u.r && pv.c === u.c) return step;
+      step = pv;
+    }
+  }
+
+  /* ================= 显示 ================= */
+  function enterDisplay() {
+    if (state.phase !== "enemy") return;
+    state.phase = "display";
+    render();
+    var vis = state.visible;
+    addLog(idxTag("D") + '<span class="log-body"><span class="pill move">显示</span>' +
+      (vis.length ? "可见敌方 " + vis.length + " 个：" + vis.map(function (e) { return e.name + " " + label(e.r, e.c); }).join("、")
+        : "视野内未发现敌方单位") + "</span>");
+    render();
+    later(enterInteract, 900);
+  }
+
+  /* ================= 购买 ================= */
+  function enterBuy() {
+    if (state.over) return;
+    state.phase = "buy";
+    render();
+    addLog(idxTag("B") + '<span class="log-body"><span class="pill gold">购买</span>金币 <b>' + state.gold +
+      "</b> · 小弹丸 " + settings.smallPrice + " 金/" + SMALL_PACK + " 发 · 大弹丸 " + settings.bigPrice + " 金/" + BIG_PACK + " 发</span>");
+  }
+
+  function buyAmmo(u, packs) {
+    var pack = ammoPack(u), mul = ammoMul(u);
+    var n = Math.min(packs, maxPacks(u));
+    if (n <= 0) { toast("金币不足：每包需 " + Math.ceil(ammoPrice(u) * mul) + " 金" + (mul > 1 ? "（区外 1.5 倍）" : "")); return; }
+    var cost = packCost(u, n);
+    state.gold -= cost;
+    u.ammo += n * pack;
+    addLog(idxTag("B") + '<span class="log-body"><span class="pill gold">购买</span>' + u.name + " 补充" +
+      (u.type === "heavy" ? "大弹丸 +" + n * pack : "小弹丸 +" + n * pack) + " 发 · 花费 <b>" + cost +
+      "</b> 金" + (mul > 1 ? "（补给区外 ×1.5）" : "") + " · 余 " + state.gold + " 金</span>");
+    render();
+  }
+
+  function reviveNow(u) {
+    if (state.gold < settings.reviveCost) { toast("金币不足"); return; }
+    state.gold -= settings.reviveCost;
+    reviveUnit(u, true);
+    addLog(idxTag("B") + '<span class="log-body"><span class="pill gold">复活</span>花费 <b>' + settings.reviveCost +
+      "</b> 金在 <b>" + label(u.r, u.c) + "</b> 原地复活 " + u.name + " · 生命 " + u.hp + "/" + u.maxHp + "（10%）· 2 回合无敌但禁火</span>");
+    render();
+  }
+
+  function reviveUnit(u, instant) {
+    u.alive = true;
+    u.hp = Math.max(1, Math.round(u.maxHp * 0.1));
+    u.invincible = 2;
+    u.noFire = true;
+    u.heat = 0; u.overheat = 0; u.heatFull = false;
+    u.power = POWER_MAX;
+    u.evading = false; u.cover = false;
+    u.movesUsed = 0; u.acted = false; u.done = false; u.shotPlan = null;
+    /* 复活地点：原地（倒下时所在的地块） */
+    u.from = { r: u.r, c: u.c };
+  }
+
+  function finishBuy() {
+    enterMovePhase();
+  }
+
+  /* 购买是每回合第一步：采购结束后才进入移动 */
+  function enterMovePhase() {
+    if (state.phase !== "buy") return;
+    state.phase = "move";
+    sentryMoveAI();
+    state.actorIdx = firstActor();
+    render();
+  }
+
+  /* ================= 交互 ================= */
+  function enterInteract() {
+    if (state.phase !== "display") return;
+    state.phase = "interact";
+    allies().forEach(function (u) {
+      u.acted = false;
+      u.shotPlan = null;
+    });
+    enemies().forEach(function (u) { u.acted = false; u.shotPlan = null; });
+    var first = playerUnits().filter(function (u) { return u.alive && !u.acted; })[0];
+    state.actorIdx = first ? state.units.indexOf(first) : 0;
+    render();
+    addLog(idxTag("I") + '<span class="log-body"><span class="pill idle">交互</span>各单位选择攻击 / 规避 / 装配 / 不交互</span>');
+    // AI 哨兵与敌方同时声明
+    sentryAct();
+    enemyDeclare();
+  }
+
+  function sentryAct() {
+    allies().filter(function (u) { return u.ai && u.alive && !u.acted; }).forEach(function (u) {
+      declareAI(u);
+    });
+    render();
+  }
+
+  function enemyDeclare() {
+    enemies().forEach(function (u) { if (u.alive) declareAI(u); });
+  }
+
+  function declareAI(u) {
+    if (u.acted) return;
+    if (u.type === "heavy" && !u.assembled && SET.workbench.has(key(u.r, u.c))) {
+      tryAssemble(u, true);
+      return;
+    }
+    var targets = u.side === "ally" ? state.visible : aliveOf("ally").filter(function (a) { return losClear(u, a); });
+    if (!canFire(u) || !targets.length) {
+      u.acted = true;
+      u.evading = false;
+      return;
+    }
+    var tk = pick(targets.map(function (e) { return key(e.r, e.c); }));
+    var n = Math.min(u.max, u.ammo);
+    declareShot(u, tk, n);
+  }
+
+  function declareShot(u, tk, n) {
+    n = clamp(n, 1, Math.min(ammoCap(u), u.ammo));
+    u.ammo -= n;
+    u.heat += n;
+    u.firedThisRound = true;
+    u.shotPlan = { targetKey: tk, n: n };
+    u.acted = true;
+    if (u.heat > heatCap(u) && !u.overheat) {
+      u.overheat = 2;
+      addLog(idxTag("H") + '<span class="log-body"><span class="pill atk">过热</span>' + u.name + " 热度 " + u.heat + "/" + heatCap(u) +
+        " 超过上限，进入过热：接下来 2 回合无法发弹</span>");
+    }
+    addLog(idxTag("A") + '<span class="log-body"><span class="pill atk">攻击</span>' + u.name + " → " + lab(tk) + " · <b>" + n +
+      "</b> 发 · 热度 " + u.heat + "/" + heatCap(u) + (u.heatBuff > 0 ? "（增益）" : "") + " · 弹药余 " + u.ammo + "</span>");
+  }
+
+  function playerAttack() {
+    var u = state.units[state.actorIdx];
+    if (!u || u.side !== "ally" || u.ai || u.acted) return;
+    if (!canFire(u)) { toast("当前无法开火"); return; }
+    var sel = document.querySelector("#actionBody .target.on");
+    var tk = sel ? sel.getAttribute("data-key") : (Object.keys(targetTiles())[0] || null);
+    if (!tk) { toast("没有可攻击的目标"); return; }
+    var rg = $("pelletRange");
+    var n = rg ? parseInt(rg.value, 10) : u.min;
+    declareShot(u, tk, n);
+    nextActor();
+    render();
+  }
+
+  function playerEvade() {
+    var u = state.units[state.actorIdx];
+    if (!u || u.acted) return;
+    var cost = u.evading ? EVADE_KEEP : EVADE_ENTER;
+    if (u.power < cost) { toast("功率不足（需要 " + cost + "）"); return; }
+    u.power -= cost;
+    u.evading = true;
+    u.acted = true;
+    u.shotPlan = null;
+    addLog(idxTag("V") + '<span class="log-body"><span class="pill ev">规避</span>' + u.name + (cost === EVADE_KEEP ? " 维持" : " 进入") +
+      "规避姿态 · 功率 -" + cost + "（余 " + u.power + "）· 闪避 " + Math.round(dodgeOf(u) * 100) + "%</span>");
+    nextActor();
+    render();
+  }
+
+  function playerSkip() {
+    var u = state.units[state.actorIdx];
+    if (!u || u.acted) return;
+    u.acted = true;
+    u.evading = false;
+    u.shotPlan = null;
+    addLog(idxTag("S") + '<span class="log-body"><span class="pill idle">不交互</span>' + u.name + " 放弃本回合的攻击与规避</span>");
+    nextActor();
+    render();
+  }
+
+  function startAssembleQte(u) {
+    if (!u || u.acted || u.type !== "heavy" || u.assembled) return;
+    var center = 30 + rnd() * 40;
+    qteCtx = { u: u, mode: "assemble", pos: 0, dir: 1, center: center, width: ASSEMBLE_ZONE, active: true };
+    $("qteLayer").hidden = false;
+    $("qteTitle").textContent = u.name + " · 装配判定（判定区固定 20%）";
+    $("qteDesc").innerHTML = "光标进入<b>绿色判定区</b>时按下 <b>空格</b> 或点击「锁定」即装配成功；判定区<b>固定 20% 宽，与功率无关</b>。成功进入<b>已装配</b>并当回合可用大弹丸，失败保持未装配（下回合可再试）。";
+    $("qteZone").style.left = (center - ASSEMBLE_ZONE / 2) + "%";
+    $("qteZone").style.width = ASSEMBLE_ZONE + "%";
+    $("qteResult").textContent = "";
+    $("qteResult").style.color = "";
+    animQte();
+    render();
+  }
+
+  function finishAssemble(u, ok) {
+    u.acted = true;
+    u.shotPlan = null;
+    if (ok) {
+      u.assembled = true;
+      u.assemblePending = false;
+      addLog(idxTag("W") + '<span class="log-body"><span class="pill qte">装配</span>' + u.name +
+        " 装配判定通过 · 进入<b>已装配</b>阶段，本回合即可发射大弹丸</span>");
+    } else {
+      addLog(idxTag("W") + '<span class="log-body"><span class="pill qte">装配</span>' + u.name +
+        " 装配判定失败 · 保持<b>未装配</b>，下回合可再试</span>");
+    }
+    setTimeout(function () {
+      if (state.phase === "assemble") state.phase = "interact";
+      nextActor();
+      render();
+    }, 640);
+  }
+
+  function tryAssemble(u, auto) {
+    var p = ASSEMBLE_P;
+    var ok = rnd() < p;
+    u.acted = true;
+    if (ok) {
+      u.assembled = true;
+      addLog(idxTag("W") + '<span class="log-body"><span class="pill qte">装配</span>' + u.name + " 装配成功（固定 " + Math.round(p * 100) +
+        "%）· 进入已装配阶段</span>");
+    } else {
+      addLog(idxTag("W") + '<span class="log-body"><span class="pill qte">装配</span>' + u.name + " 装配失败（" + Math.round(p * 100) +
+        "%），本回合无法再装配</span>");
+    }
+    if (!auto) { nextActor(); render(); }
+  }
+
+  function nextActor() {
+    var cand = state.units.find(function (u) {
+      return u.side === "ally" && !u.ai && u.alive && !u.acted;
+    });
+    if (cand) { state.actorIdx = state.units.indexOf(cand); render(); return; }
+    later(startResolve, 350);
+  }
+
+  /* ================= 开火结算 ================= */
+  function startResolve() {
+    if (state.phase !== "interact") return;
+    state.phase = "resolve";
+    render();
+    var aq = [], eq = [];
+    allies().forEach(function (u) {
+      if (!u.alive || !u.shotPlan) return;
+      for (var i = 0; i < u.shotPlan.n; i++) aq.push({ u: u, t: u.shotPlan.targetKey });
+    });
+    enemies().forEach(function (u) {
+      if (!u.alive || !u.shotPlan) return;
+      for (var i = 0; i < u.shotPlan.n; i++) eq.push({ u: u, t: u.shotPlan.targetKey });
+    });
+    var order = aq.length === eq.length ? (rnd() < 0.5 ? "a" : "e") : (aq.length > eq.length ? "a" : "e");
+    addLog(idxTag("R") + '<span class="log-body"><span class="pill atk">结算</span>我方 <b>' + aq.length + "</b> 发 · 敌方 <b>" +
+      eq.length + "</b> 发 · <b>" + (order === "a" ? "我方" : "敌方") + "先手</b></span>");
+
+    var log = [];
+    var guard = 0;
+    while ((aq.length || eq.length) && !state.over && guard++ < 600) {
+      var sideNow = order;
+      if (sideNow === "a" && !aq.length) sideNow = "e";
+      if (sideNow === "e" && !eq.length) sideNow = "a";
+      var pellet = sideNow === "a" ? aq.shift() : eq.shift();
+      firePellet(pellet, log);
+      order = sideNow === "a" ? "e" : "a";
+    }
+    log.slice(0, 6).forEach(function (t) { addLog(idxTag("R") + '<span class="log-body">' + t + "</span>"); });
+    state.units.forEach(function (u) { u.shotPlan = null; u.wasted = false; });
+    render();
+    later(endRound, 500);
+  }
+
+  function firePellet(p, log) {
+    var u = p.u;
+    if (!u.alive) return;
+    if (u.wasted) return;
+    var foes = unitsAt(p.t).filter(function (x) { return x.alive && x.side !== u.side; });
+    /* 无敌单位不吃伤害：若该格只剩无敌目标，这发被吸收且不吃弹丸 */
+    var targets = foes.filter(function (x) { return !(x.invincible > 0); });
+    if (!targets.length) {
+      if (foes.length) log.push('<span class="pill ev">无敌</span>' + foes[0].name + " 处于无敌状态，免疫伤害（" + label(foes[0].r, foes[0].c) + "）");
+      u.wasted = true;
+      return;
+    }
+    var target = targets.length === 1 ? targets[0] : weightedPick(targets);
+    var hitP = hitOf(u) * (1 - dodgeOf(target));
+    state.stats.shots++;
+    var roll = rnd();
+    if (roll < hitP) {
+      state.stats.hits++;
+      var raw = u.dmg;
+      if (target.defBuff > 0) raw = Math.ceil(raw * 0.75);   /* 防御增益：受到伤害 ×0.75，向上取整 */
+      var applied = Math.min(target.hp, raw);
+      target.hp -= applied;
+      if (u.side === "ally") state.stats.dealt += applied; else state.stats.taken += applied;
+      if (state.roundDmg) { if (u.side === "ally") state.roundDmg.dealt += applied; else state.roundDmg.taken += applied; }
+      if (target.hp <= 0) {
+        target.hp = 0;
+        target.alive = false;
+        target.diedRound = state.round;
+        state.stats.kills++;
+        if (target.side === "ally") state.ctlAlly -= 1; else state.ctlEnemy -= 1;
+        u.wasted = true;
+        log.push('<span class="pill atk">击杀</span>' + u.name + " 击毁 <b>" + target.name + "</b>（" + label(target.r, target.c) +
+          "）· " + (target.side === "ally" ? "我方" : "敌方") + "控制度 -1");
+        checkOver();
+      }
+    }
+  }
+
+  function weightedPick(list) {
+    var w = list.map(function (u) { return u.type === "heavy" ? 2 : 1; });
+    var total = w.reduce(function (a, b) { return a + b; }, 0);
+    var r = rnd() * total;
+    for (var i = 0; i < list.length; i++) {
+      r -= w[i];
+      if (r <= 0) return list[i];
+    }
+    return list[list.length - 1];
+  }
+
+  /* ================= 回合结算 ================= */
+  function evalCaptures() {
+    var zc = { ally: 0, enemy: 0 };
+    CAPTURES.forEach(function (z) {
+      var a = 0, e = 0;
+      z.cells.forEach(function (k) {
+        unitsAt(k).forEach(function (u) {
+          if (u.invincible > 0) return;
+          if (u.side === "ally") a++; else e++;
+        });
+      });
+      var prev = state.zones[z.id];
+      /* 上一回合结束时无人驻守：本回合起恢复未占领 */
+      if (state.zoneStale[z.id]) { prev = "none"; state.zones[z.id] = "none"; state.zoneStale[z.id] = false; }
+      var next = prev;
+      if (a > 0 && e === 0) next = "ally";
+      else if (e > 0 && a === 0) next = "enemy";
+      else if (a === 0 && e === 0) {
+        /* 无人：已占领区本回合保持，下一回合恢复未占领 */
+        next = prev;
+        if (prev !== "none") state.zoneStale[z.id] = true;
+      } else {
+        /* 双方都在：继承上一回合 */
+        next = prev;
+      }
+      if (next !== prev) {
+        addLog(idxTag("C") + '<span class="log-body"><span class="pill move">占领</span>' + z.name + " → <b>" +
+          (next === "ally" ? "我方" : next === "enemy" ? "敌方" : "未占领") + "</b></span>");
+      }
+      state.zones[z.id] = next;
+    });
+    CAPTURES.forEach(function (z) {
+      if (state.zones[z.id] === "ally") zc.ally++;
+      if (state.zones[z.id] === "enemy") zc.enemy++;
+    });
+    if (zc.ally) {
+      state.ctlEnemy -= zc.ally;
+      addLog(idxTag("C") + '<span class="log-body"><span class="pill atk">控制度</span>我方占领 <b>' + zc.ally +
+        "</b> 区 · 敌方控制度 -" + zc.ally + "（" + (state.ctlEnemy + zc.ally) + " → " + state.ctlEnemy + "）</span>");
+    }
+    if (zc.enemy) {
+      state.ctlAlly -= zc.enemy;
+      addLog(idxTag("C") + '<span class="log-body"><span class="pill atk">控制度</span>敌方占领 <b>' + zc.enemy +
+        "</b> 区 · 我方控制度 -" + zc.enemy + "（" + (state.ctlAlly + zc.enemy) + " → " + state.ctlAlly + "）</span>");
+    }
+    state.ctlAlly = Math.max(0, state.ctlAlly);
+    state.ctlEnemy = Math.max(0, state.ctlEnemy);
+  }
+
+  function endRound() {
+    if (state.phase !== "resolve") return;
+    state.phase = "roundEnd";
+    render();
+    evalCaptures();
+    var rd = state.roundDmg || { dealt: 0, taken: 0 };
+    addLog(idxTag("V") + '<span class="log-body"><span class="pill atk">伤害</span>第 <b>' + state.round +
+      '</b> 回合实际伤害：我方造成 <b>' + rd.dealt + '</b> · 受到 <b>' + rd.taken + '</b> · 净差 <b>' +
+      (rd.dealt - rd.taken >= 0 ? "+" : "") + (rd.dealt - rd.taken) + "</b></span>");
+    state.roundDmg = { dealt: 0, taken: 0 };
+
+    var healed = [];
+    // 复活 / 无敌 / 补给区解除
+    state.units.forEach(function (u) {
+      if (!u.alive) {
+        if (state.round >= u.diedRound + settings.reviveWait) {
+          reviveUnit(u, false);
+          addLog(idxTag("V") + '<span class="log-body"><span class="pill move">复活</span>' + u.name + " 在 <b>" + label(u.r, u.c) + "</b> 原地复活 · 生命 " +
+            u.hp + "/" + u.maxHp + "（10%）· 2 回合无敌但禁火</span>");
+        }
+        return;
+      }
+      if (u.invincible > 0) {
+        if (onSupply(u)) {
+          u.invincible = 0; u.noFire = false;
+          addLog(idxTag("V") + '<span class="log-body"><span class="pill ev">解除</span>' + u.name + " 回到补给区，立即解除无敌与禁火</span>");
+        } else {
+          u.invincible -= 1;
+          if (u.invincible === 0) {
+            addLog(idxTag("V") + '<span class="log-body"><span class="pill ev">状态</span>' + u.name + ' 无敌结束，但仍禁火：必须返回己方补给区才能解除</span>');
+          }
+        }
+      }
+      // 热量
+      if (u.invincible <= 0 && u.noFire && onSupply(u)) {
+        u.noFire = false;
+        addLog(idxTag("V") + '<span class="log-body"><span class="pill ev">补给</span>' + u.name + ' 返回己方补给区，解除禁火</span>');
+      }
+      if (u.heatBuff > 0) {
+        u.heatBuff -= 1;
+        if (u.heatBuff === 0) {
+          var oldCap = Math.ceil(u.heatMax * 1.2);
+          if (u.heat > 0) {
+            var before = u.heat;
+            u.heat = Math.min(u.heatMax, Math.ceil(u.heat * u.heatMax / oldCap));
+            addLog(idxTag("H") + '<span class="log-body"><span class="pill ev">增益结束</span>' + u.name +
+              " 热量增益结束 · 热度等比例继承 " + before + "/" + oldCap + " → <b>" + u.heat + "/" + u.heatMax + "</b></span>");
+          }
+        }
+      }
+      if (u.defBuff > 0) {
+        u.defBuff -= 1;
+        if (u.defBuff === 0) {
+          addLog(idxTag("H") + '<span class="log-body"><span class="pill ev">增益结束</span>' + u.name + " 防御增益结束（受到的伤害恢复 1.0 倍）</span>");
+        }
+      }
+      if (u.overheat > 0) {
+        u.overheat -= 1;
+        if (u.overheat === 0) u.heat = 0;
+      } else if (u.heat >= heatCap(u)) {
+        u.heatFull = true;
+      } else if (!u.firedThisRound && u.heat > 0) {
+        u.heat = 0;
+      }
+      u.firedThisRound = false;
+      u.heatFull = u.heat >= heatCap(u) && u.overheat === 0;
+      // 己方补给区回血：每回合恢复 50% 上限
+      if (u.side === "ally" && onSupply(u) && u.hp < u.maxHp) {
+        var hpBefore = u.hp;
+        u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.5));
+        healed.push(u.name + " " + hpBefore + " → " + u.hp);
+      }
+      // 装配生效
+      if (u.assemblePending) { u.assembled = true; u.assemblePending = false; }
+      // 功率恢复
+      u.power = Math.min(POWER_MAX, u.power + POWER_REGEN);
+      u.moveBudget = maxMovesFor(u);
+      u.movesUsed = 0;
+      u.qteBlocked = false;
+      u.acted = false;
+      u.done = false;
+      u.needQte = false;
+      u.qteDoneThisTurn = false;
+      u.evading = false;
+      u.shotPlan = null;
+    });
+
+    if (healed.length) {
+      addLog(idxTag("V") + '<span class="log-body"><span class="pill ev">补给</span>己方补给区回复 50% 血量：' +
+        healed.join("、") + "</span>");
+    }
+
+    render();
+    if (checkOver()) return;
+
+    if (state.round >= MAX_ROUND) {
+      finishByScore();
+      return;
+    }
+    state.round += 1;
+    state.gold += settings.goldRate;
+    addLog(idxTag("S") + '<span class="log-body"><span class="pill move">回合</span>第 <b>' + state.round + "</b> 回合开始 · 金币 +" +
+      settings.goldRate + "（" + state.gold + "）</span>");
+    beginRound();
+  }
+
+  function checkOver() {
+    if (state.over) return true;
+    if (state.ctlAlly <= 0) { gameOver(false, "我方控制度归零"); return true; }
+    if (state.ctlEnemy <= 0) { gameOver(true, "敌方控制度归零"); return true; }
+    return false;
+  }
+
+  function finishByScore() {
+    var win;
+    if (state.ctlAlly > state.ctlEnemy) win = true;
+    else if (state.ctlEnemy > state.ctlAlly) win = false;
+    else if (state.stats.dealt > state.stats.taken) win = true;
+    else if (state.stats.taken > state.stats.dealt) win = false;
+    else { gameOver(null, "16 回合结束 · 控制度与伤害量均相同，平局"); return; }
+    gameOver(win, "16 回合结束 · 控制度 " + state.ctlAlly + " : " + state.ctlEnemy + " · 伤害 " + state.stats.dealt + " : " + state.stats.taken);
+  }
+
+  function gameOver(win, reason) {
+    state.over = true;
+    state.phase = "over";
+    var t = $("bannerTitle"), s = $("bannerSub");
+    t.textContent = win === true ? "联盟赛胜利" : (win === false ? "联盟赛失败" : "平局");
+    t.style.color = win === true ? "#34d399" : (win === false ? "#fb7185" : "#fbbf24");
+    s.textContent = reason + " · 第 " + state.round + " / " + MAX_ROUND + " 回合";
+    $("banner").hidden = false;
+    render();
+  }
+
+  /* ================= 事件 ================= */
+  function onBoardClick(e) {
+    var cell = e.target.closest ? e.target.closest(".cell") : null;
+    if (!cell) return;
+    if (state.phase !== "move") return;
+    moveTo(+cell.getAttribute("data-r"), +cell.getAttribute("data-c"));
+  }
+
+  function onActionClick(e) {
+    var btn = e.target.closest ? e.target.closest("[data-act]") : null;
+    if (!btn) return;
+    if (e.target.closest("input")) return;
+    var act = btn.getAttribute("data-act");
+    if (act === "pick") {
+      var id = btn.getAttribute("data-id");
+      var i = state.units.findIndex(function (u) { return u.id === id; });
+      if (i >= 0) { state.actorIdx = i; render(); }
+      return;
+    }
+    if (act === "finish-move") { finishUnitMove(); return; }
+    if (act === "buy") {
+      var u = state.units.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+      if (u) buyAmmo(u, parseInt(btn.getAttribute("data-packs"), 10));
+      return;
+    }
+    if (act === "revive") {
+      var ru = state.units.find(function (x) { return x.id === btn.getAttribute("data-id"); });
+      if (ru) reviveNow(ru);
+      return;
+    }
+    if (act === "finish-buy") { finishBuy(); return; }
+    if (act === "skip-buy") {
+      addLog(idxTag("B") + '<span class="log-body"><span class="pill idle">购买</span>跳过采购 · 余 ' + state.gold + " 金</span>");
+      finishBuy();
+      return;
+    }
+    if (act === "target") {
+      var all = document.querySelectorAll("#actionBody .target");
+      for (var k = 0; k < all.length; k++) all[k].classList.remove("on");
+      btn.classList.add("on");
+      return;
+    }
+    if (act === "attack") { playerAttack(); return; }
+    if (act === "evade") { playerEvade(); return; }
+    if (act === "skip") { playerSkip(); return; }
+    if (act === "assemble") {
+      var au = state.units[state.actorIdx];
+      if (au) startAssembleQte(au);
+      return;
+    }
+  }
+
+  function bindRange(id, key, out, fmt) {
+    var el = $(id), val = $(out);
+    if (!el) return;
+    el.addEventListener("input", function () {
+      var v = +el.value;
+      settings[key] = v;
+      val.textContent = fmt ? fmt(v) : v;
+    });
+  }
+
+  function bindNum(id, key) {
+    var el = $(id);
+    if (!el) return;
+    el.addEventListener("input", function () {
+      var v = parseInt(el.value, 10);
+      if (isNaN(v)) return;
+      settings[key] = v;
+    });
+  }
+
+  function bindAll() {
+    bindRange("sPHit", "pHit", "vPHit", function (v) { return v + "%"; });
+    bindRange("sEHit", "eHit", "vEHit", function (v) { return v + "%"; });
+    bindRange("sPDodge", "pDodge", "vPDodge", function (v) { return v + "%"; });
+    bindRange("sEDodge", "eDodge", "vEDodge", function (v) { return v + "%"; });
+    bindRange("sCtl", "ctlMax", "vCtl");
+    bindRange("sQte", "qteBase", "vQte", function (v) { return v + "%"; });
+    bindNum("nGoldStart", "goldStart");
+    bindNum("nGoldRate", "goldRate");
+    bindNum("nSmallPrice", "smallPrice");
+    bindNum("nBigPrice", "bigPrice");
+    bindNum("nRevive", "reviveCost");
+    bindNum("nReviveWait", "reviveWait");
+    bindNum("nHeatSmall", "heatSmall");
+    bindNum("nHeatSentry", "heatSentry");
+    bindNum("nHeatHeavy", "heatHeavy");
+
+    $("btnApply").addEventListener("click", function () {
+      newGame();
+      toast("参数已应用，重新开局");
+    });
+    $("btnAgain").addEventListener("click", function () {
+      $("banner").hidden = true;
+      newGame();
+    });
+    var mask = $("specMask");
+    if (mask) {
+      mask.addEventListener("click", function (e) {
+        var okBtn = e.target.closest ? e.target.closest('[data-act="spec-ok"]') : null;
+        if (okBtn) { confirmSpec(); return; }
+        var b = e.target.closest ? e.target.closest("[data-spec]") : null;
+        if (b) chooseSpec(b.getAttribute("data-spec"), b.getAttribute("data-role"));
+      });
+    }
+    $("qteLock").addEventListener("click", lockQte);
+    $("board").addEventListener("click", onBoardClick);
+    $("actionBody").addEventListener("click", onActionClick);
+    $("actionBody").addEventListener("input", function (e) {
+      if (e.target && e.target.id === "pelletRange") {
+        var v = $("pelletVal");
+        if (v) v.textContent = e.target.value;
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.target && e.target.closest && e.target.closest("input,button,select,textarea")) return;
+      if (e.code === "Space" && qteCtx && qteCtx.active) { e.preventDefault(); lockQte(); }
+    });
+  }
+
+  /* ================= 启动 ================= */
+  document.addEventListener("DOMContentLoaded", function () {
+    bindAll();
+    newGame();
+  });
+
+  window.__RM = {
+    state: function () { return state; },
+    settings: settings,
+    newGame: newGame,
+    chooseSpec: chooseSpec,
+    confirmSpec: confirmSpec,
+    specPick: function () { return state && state.specPick; },
+    spec: function (id) { var u = id ? state.units.find(function (x) { return x.id === id; }) : state.units[0]; return u ? u.spec : null; },
+    terrainKind: terrainKind,
+    move: moveTo,
+    finishMove: finishUnitMove,
+    lockQte: lockQte,
+    attack: playerAttack,
+    evade: playerEvade,
+    skip: playerSkip,
+    assemble: function () { startAssembleQte(state.units[state.actorIdx]); },
+    assembleAI: function () { tryAssemble(state.units[state.actorIdx], false); },
+    qte: function () { return qteCtx; },
+    startQte: startQte,
+    buy: buyAmmo,
+    revive: reviveNow,
+    finishBuy: finishBuy,
+    resolve: startResolve,
+    endRound: endRound,
+    zones: function () { return state.zones; },
+    visible: visibleEnemies,
+    los: losClear,
+    pick: function (i) { state.actorIdx = i; render(); },
+    unit: function (id) { return state.units.find(function (u) { return u.id === id; }); },
+    declare: declareShot,
+    dodge: dodgeOf,
+    specName: specName,
+    nearestSupply: nearestSupply,
+    movesLeft: movesLeftOf,
+    maxMoves: maxMovesFor,
+    render: render,
+    enemyPhase: enterEnemyMove,
+    enterMove: enterMovePhase
+  };
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://previews/hit_impact_preview.gd" id="1_preview"]
+
+[node name="HitImpactPreview" type="Node2D"]
+script = ExtResource("1_preview")
+
+[node name="Replay" type="Button" parent="."]
+offset_left = 507.0
+offset_top = 616.0
+offset_right = 673.0
+offset_bottom = 660.0
+text = "重播命中特效"
+
+[connection signal="pressed" from="Replay" to="." method="play_impact"]

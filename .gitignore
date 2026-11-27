@@ -1,0 +1,22 @@
+# Godot editor-generated caches and local files
+.godot/
+.import/
+export_presets.cfg.local
+.DS_Store
+Thumbs.db
+
+# Local QA and transcript extraction
+/_tools/
+
+# Versioned local snapshots
+/godot-demo*.zip
+/godot-demo.rar
+/*备份*.docx
+/~$*.docx
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx

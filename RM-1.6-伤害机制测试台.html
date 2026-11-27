@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<title>1.6 伤害机制 · 测试台</title>
+<style>
+  :root{
+    --bg:#05080f;
+    --panel:rgba(13,21,36,.86);
+    --line:rgba(94,234,212,.14);
+    --line-soft:rgba(148,163,184,.14);
+    --cyan:#22d3ee;
+    --cyan-l:#a5f3fc;
+    --violet:#a78bfa;
+    --violet-l:#ddd6fe;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --red:#fb7185;
+    --txt:#e2e8f0;
+    --muted:#8fa3bd;
+    --dim:#5b6b82;
+    --mono:ui-monospace,"Cascadia Code",Consolas,"SFMono-Regular",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(34,211,238,.10), transparent 60%),
+      radial-gradient(800px 500px at 100% 0%, rgba(167,139,250,.10), transparent 55%),
+      radial-gradient(700px 600px at 50% 120%, rgba(52,211,153,.06), transparent 60%),
+      var(--bg);
+    color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    -webkit-font-smoothing:antialiased;
+    letter-spacing:.01em;
+  }
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      linear-gradient(rgba(148,163,184,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,.045) 1px, transparent 1px);
+    background-size:44px 44px;
+    mask-image:radial-gradient(circle at 50% 30%, rgba(0,0,0,.9), transparent 80%);
+  }
+  .page{position:relative;z-index:1;max-width:1200px;margin:0 auto;padding:34px 22px 56px}
+
+  /* ---------- header ---------- */
+  .hero{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+  .kicker{margin:0 0 8px;font-size:12px;letter-spacing:.34em;color:var(--cyan);text-transform:uppercase;font-weight:700}
+  h1{margin:0;font-size:clamp(26px,3.4vw,40px);line-height:1.1;font-weight:800;letter-spacing:.01em}
+  h1 span{
+    background:linear-gradient(100deg,var(--cyan) 10%,var(--violet) 90%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+  }
+  .sub{margin:10px 0 0;color:var(--muted);font-size:14px;line-height:1.7;max-width:640px}
+  .sub code{font-family:var(--mono);color:var(--cyan-l);background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.14);padding:1px 6px;border-radius:6px;font-size:12.5px}
+  .badges{display:flex;gap:8px;flex-wrap:wrap}
+  .badge{font-size:12px;padding:8px 12px;border-radius:999px;border:1px solid var(--line-soft);background:rgba(15,23,42,.6);color:var(--muted);white-space:nowrap}
+  .badge b{font-family:var(--mono);font-size:13px;color:var(--txt);margin-left:4px}
+  .badge.small{border-color:rgba(34,211,238,.35);color:var(--cyan-l)}
+  .badge.small b{color:var(--cyan)}
+  .badge.large{border-color:rgba(167,139,250,.35);color:var(--violet-l)}
+  .badge.large b{color:var(--violet)}
+
+  /* ---------- layout ---------- */
+  .grid{display:grid;grid-template-columns:370px minmax(0,1fr);gap:18px;align-items:start}
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:18px;
+    padding:20px;
+    box-shadow:0 24px 60px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.03);
+    backdrop-filter:blur(10px);
+  }
+  .panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:16px}
+  .panel-head h2{margin:0;font-size:15px;letter-spacing:.12em;font-weight:700;color:var(--cyan-l)}
+  .hint{font-size:11px;color:var(--dim);letter-spacing:.08em}
+  .full{grid-column:1 / -1}
+
+  /* ---------- params ---------- */
+  .field{margin-bottom:18px}
+  .field:last-of-type{margin-bottom:12px}
+  .field-label{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px;font-size:13px;color:var(--muted)}
+  .val{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--cyan-l)}
+  .muted{color:var(--dim);font-size:12px}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;background:rgba(2,6,16,.7);border:1px solid var(--line-soft);border-radius:12px}
+  .seg-btn{
+    border:0;background:transparent;color:var(--muted);font:600 13px/1 inherit;padding:11px 8px;border-radius:9px;cursor:pointer;
+    transition:background .18s,color .18s,box-shadow .18s;
+  }
+  .seg-btn:hover{color:var(--txt);background:rgba(148,163,184,.07)}
+  .seg-btn.active{background:linear-gradient(180deg,rgba(34,211,238,.22),rgba(34,211,238,.10));color:#ecfeff;box-shadow:inset 0 0 0 1px rgba(34,211,238,.4),0 0 18px -6px rgba(34,211,238,.6)}
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer;display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{
+    height:6px;border-radius:999px;
+    background:linear-gradient(90deg,rgba(34,211,238,.85),rgba(167,139,250,.85));
+    box-shadow:0 0 12px -2px rgba(34,211,238,.5);
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff,#bae6fd 40%,#22d3ee);
+    border:2px solid #0b1220;box-shadow:0 0 0 2px rgba(34,211,238,.7),0 0 16px rgba(34,211,238,.8);
+  }
+  input[type=range]:focus-visible{outline:2px solid rgba(34,211,238,.5);outline-offset:4px;border-radius:8px}
+  .num-row{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}
+  input[type=number]{
+    width:100%;background:#070d19;border:1px solid rgba(148,163,184,.2);color:var(--txt);
+    border-radius:10px;padding:10px 12px;font:700 15px/1 var(--mono);outline:none;
+    transition:border-color .18s,box-shadow .18s;
+  }
+  input[type=number]:hover{border-color:rgba(148,163,184,.34)}
+  input[type=number]:focus{border-color:rgba(34,211,238,.65);box-shadow:0 0 0 3px rgba(34,211,238,.12)}
+  .quick{display:flex;gap:6px;flex-wrap:wrap}
+  .quick button{
+    border:1px solid var(--line-soft);background:rgba(15,23,42,.5);color:var(--muted);
+    font:600 11px/1 var(--mono);padding:7px 10px;border-radius:7px;cursor:pointer;transition:.16s;
+  }
+  .quick button:hover{color:var(--cyan-l);border-color:rgba(34,211,238,.45);background:rgba(34,211,238,.08)}
+
+  .count-row{display:grid;grid-template-columns:42px 1fr 42px;gap:8px;align-items:center}
+  .mini{
+    height:40px;border-radius:10px;border:1px solid var(--line-soft);background:rgba(15,23,42,.6);
+    color:var(--muted);font:700 18px/1 var(--mono);cursor:pointer;transition:.16s;
+  }
+  .mini:hover{color:var(--cyan);border-color:rgba(34,211,238,.5);background:rgba(34,211,238,.08)}
+
+  .readouts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px}
+  .ro{
+    background:rgba(2,6,16,.55);border:1px solid var(--line-soft);border-radius:12px;padding:11px 12px;
+    display:flex;flex-direction:column;gap:5px;
+  }
+  .ro span{font-size:11px;color:var(--dim);letter-spacing:.05em}
+  .ro b{font-family:var(--mono);font-size:17px;color:var(--cyan-l);font-weight:700}
+  .ro b.warm{color:var(--amber)}
+  .ro b.violet{color:var(--violet-l)}
+
+  /* ---------- battle ---------- */
+  .battle-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .eyebrow{font-size:11px;letter-spacing:.24em;color:var(--dim);text-transform:uppercase}
+  .hp-line{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+  .hp-cur{font:800 38px/1 var(--mono);letter-spacing:-.02em;color:#ecfeff;text-shadow:0 0 26px rgba(34,211,238,.45)}
+  .hp-cur.low{color:#ffe4e6;text-shadow:0 0 26px rgba(251,113,133,.6)}
+  .hp-max{font:600 15px/1 var(--mono);color:var(--dim)}
+  .hp-pct{font:700 13px/1 var(--mono);color:var(--muted);margin-left:4px;padding:4px 8px;border-radius:999px;background:rgba(148,163,184,.1)}
+  .round-badge{font-size:12px;color:var(--muted);border:1px solid var(--line-soft);border-radius:999px;padding:8px 13px;white-space:nowrap}
+  .round-badge b{font-family:var(--mono);color:var(--cyan);font-size:14px}
+
+  .hp-track{
+    position:relative;height:24px;margin-top:14px;border-radius:999px;overflow:hidden;
+    background:#040a14;border:1px solid rgba(148,163,184,.18);box-shadow:inset 0 2px 10px rgba(0,0,0,.85);
+  }
+  .hp-fill{
+    position:absolute;inset:0 auto 0 0;width:100%;border-radius:999px;
+    background:linear-gradient(90deg,#34d399,#22d3ee);
+    box-shadow:0 0 22px rgba(34,211,238,.55), inset 0 0 14px rgba(255,255,255,.18);
+    transition:width .34s cubic-bezier(.22,.8,.3,1), background .4s;
+  }
+  .hp-fill.mid{background:linear-gradient(90deg,#fbbf24,#f97316);box-shadow:0 0 22px rgba(251,191,36,.5), inset 0 0 14px rgba(255,255,255,.18)}
+  .hp-fill.low{background:linear-gradient(90deg,#fb7185,#ef4444);box-shadow:0 0 22px rgba(251,113,133,.55), inset 0 0 14px rgba(255,255,255,.18)}
+  .hp-ticks{
+    position:absolute;inset:0;border-radius:999px;pointer-events:none;
+    background-image:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(4,10,20,.7) calc(10% - 2px) 10%);
+  }
+
+  .arena{
+    position:relative;height:320px;margin-top:14px;border-radius:16px;overflow:hidden;
+    border:1px solid rgba(56,189,248,.16);
+    background:
+      radial-gradient(ellipse at 72% 46%, rgba(34,211,238,.10), transparent 56%),
+      radial-gradient(ellipse at 16% 92%, rgba(167,139,250,.12), transparent 52%),
+      #050a13;
+  }
+  .arena::before{
+    content:"";position:absolute;inset:0;opacity:.5;
+    background-image:linear-gradient(rgba(56,189,248,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.07) 1px,transparent 1px);
+    background-size:36px 36px;
+    mask-image:radial-gradient(ellipse at 60% 50%,#000 20%,transparent 78%);
+  }
+  .arena::after{
+    content:"";position:absolute;left:0;right:0;bottom:0;height:42%;
+    background:linear-gradient(to top,rgba(2,6,16,.75),transparent);
+  }
+  .launcher{
+    position:absolute;left:7%;bottom:17%;width:58px;height:34px;border-radius:9px;z-index:2;
+    background:linear-gradient(180deg,#1b2a44,#0a1120);
+    border:1px solid rgba(34,211,238,.45);
+    box-shadow:0 0 22px rgba(34,211,238,.22), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .launcher::before{
+    content:"";position:absolute;right:-16px;top:50%;width:18px;height:8px;transform:translateY(-50%);
+    border-radius:3px;background:linear-gradient(90deg,#22d3ee,rgba(34,211,238,.15));
+    box-shadow:0 0 12px rgba(34,211,238,.7);
+  }
+  .launcher::after{
+    content:"发射位";position:absolute;left:50%;bottom:-24px;transform:translateX(-50%);
+    font-size:10px;letter-spacing:.22em;color:#64748b;white-space:nowrap;
+  }
+  .target{
+    position:absolute;right:11%;top:47%;transform:translateY(-50%);
+    width:186px;height:186px;display:grid;place-items:center;z-index:2;
+    transition:opacity .45s, filter .45s;
+  }
+  .ring{position:absolute;border-radius:50%;border:1px solid rgba(34,211,238,.32);box-shadow:inset 0 0 26px rgba(34,211,238,.10)}
+  .ring.a{inset:0;border-style:dashed;border-color:rgba(34,211,238,.26);animation:spin 26s linear infinite}
+  .ring.b{inset:21%}
+  .ring.c{inset:39%;border-color:rgba(34,211,238,.45)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .core{
+    width:46px;height:46px;border-radius:50%;
+    background:radial-gradient(circle at 34% 30%,#f0fdff,#67e8f9 38%,#0e7490 78%,#083344);
+    box-shadow:0 0 34px rgba(34,211,238,.85),0 0 90px rgba(34,211,238,.4);
+  }
+  .arena.destroyed .target{opacity:.28;filter:grayscale(1)}
+  .kill-banner{
+    position:absolute;inset:0;display:grid;place-items:center;z-index:6;pointer-events:none;
+    font-size:clamp(24px,3.4vw,38px);font-weight:900;letter-spacing:.26em;
+    color:var(--amber);text-shadow:0 0 34px rgba(251,191,36,.65);
+    opacity:0;transform:scale(.9);transition:opacity .4s,transform .5s;
+  }
+  .arena.destroyed .kill-banner{opacity:1;transform:scale(1)}
+  .float{
+    position:absolute;z-index:5;pointer-events:none;font:800 18px/1 var(--mono);
+    transform:translate(-50%,-50%);text-shadow:0 2px 10px rgba(0,0,0,.9);
+    animation:floatUp .95s cubic-bezier(.2,.7,.3,1) forwards;
+  }
+  .float.hit{color:#cffafe}
+  .float.miss{color:#94a3b8;font-size:13px;letter-spacing:.1em}
+  .float.over{color:var(--amber);font-size:12px;letter-spacing:.15em}
+  @keyframes floatUp{
+    0%{opacity:0;transform:translate(-50%,-30%) scale(.7)}
+    22%{opacity:1;transform:translate(-50%,-70%) scale(1.08)}
+    100%{opacity:0;transform:translate(-50%,-190%) scale(.95)}
+  }
+  .tracer{
+    position:absolute;z-index:4;width:9px;height:9px;border-radius:50%;
+    background:#e0fbff;box-shadow:0 0 10px #22d3ee,0 0 26px rgba(34,211,238,.75);
+    transform:translate(-50%,-50%);pointer-events:none;
+  }
+  .tracer.large{width:17px;height:17px;background:#f5f3ff;box-shadow:0 0 14px #a78bfa,0 0 34px rgba(167,139,250,.8)}
+  .flash{
+    position:absolute;z-index:3;width:26px;height:26px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,#fff,rgba(34,211,238,.75) 40%,transparent 70%);
+    transform:translate(-50%,-50%);
+  }
+
+  .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .btn{
+    border:1px solid transparent;border-radius:11px;padding:13px 20px;cursor:pointer;
+    font:700 14px/1 inherit;letter-spacing:.05em;transition:transform .12s,box-shadow .2s,background .2s,color .2s,opacity .2s;
+  }
+  .btn:active{transform:translateY(1px) scale(.995)}
+  .btn:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.5)}
+  .btn.primary{
+    background:linear-gradient(100deg,#22d3ee,#3b82f6);color:#03121c;
+    box-shadow:0 10px 26px -10px rgba(34,211,238,.85), inset 0 1px 0 rgba(255,255,255,.45);
+    flex:1;min-width:150px;
+  }
+  .btn.primary:hover:not(:disabled){box-shadow:0 14px 32px -10px rgba(34,211,238,.95)}
+  .btn.ghost{background:rgba(148,163,184,.08);border-color:rgba(148,163,184,.22);color:var(--txt)}
+  .btn.ghost:hover:not(:disabled){background:rgba(148,163,184,.14);border-color:rgba(148,163,184,.38)}
+  .btn.ghost.active{background:rgba(34,211,238,.14);border-color:rgba(34,211,238,.55);color:var(--cyan-l)}
+  .btn.danger{background:rgba(251,113,133,.10);border-color:rgba(251,113,133,.32);color:#fecdd3}
+  .btn.danger:hover:not(:disabled){background:rgba(251,113,133,.18)}
+
+  .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:14px;min-height:16px}
+  .chip{width:14px;height:14px;border-radius:4px;background:#1e293b;border:1px solid rgba(148,163,184,.25)}
+  .chip.hit{background:linear-gradient(180deg,#67e8f9,#0891b2);border-color:#22d3ee;box-shadow:0 0 10px rgba(34,211,238,.65)}
+  .chip.hit.large{background:linear-gradient(180deg,#c4b5fd,#7c3aed);border-color:#a78bfa;box-shadow:0 0 10px rgba(167,139,250,.65)}
+  .chip.miss{background:#111c2e;border-color:rgba(148,163,184,.28)}
+
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px}
+  .stat{background:rgba(2,6,16,.5);border:1px solid var(--line-soft);border-radius:11px;padding:10px 11px}
+  .stat span{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.06em;margin-bottom:6px}
+  .stat b{font:700 16px/1 var(--mono);color:var(--txt)}
+  .stat b.cyan{color:var(--cyan)}
+  .stat b.green{color:var(--green)}
+  .stat b.amber{color:var(--amber)}
+
+  /* ---------- formula ---------- */
+  .formula{display:grid;gap:8px}
+  .f-line{
+    display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;
+    font-size:13.5px;color:var(--muted);line-height:1.9;
+    padding:9px 12px;border-radius:10px;background:rgba(2,6,16,.45);border:1px solid rgba(148,163,184,.10);
+  }
+  .f-key{font-size:10px;letter-spacing:.18em;color:var(--dim);border:1px solid var(--line-soft);padding:3px 7px;border-radius:5px;white-space:nowrap}
+  .f-line b{font-family:var(--mono);color:var(--txt);font-weight:700}
+  .f-line .accent{color:var(--cyan);text-shadow:0 0 18px rgba(34,211,238,.5)}
+
+  /* ---------- log ---------- */
+  .log-list{display:flex;flex-direction:column;gap:6px;max-height:250px;overflow:auto;padding-right:4px}
+  .log-list::-webkit-scrollbar{width:8px}
+  .log-list::-webkit-scrollbar-thumb{background:rgba(148,163,184,.25);border-radius:8px}
+  .log-item{
+    display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--muted);
+    padding:9px 11px;border-radius:9px;background:rgba(2,6,16,.42);border:1px solid rgba(148,163,184,.08);
+    animation:logIn .3s ease-out;
+  }
+  @keyframes logIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .log-idx{font-family:var(--mono);font-size:11px;color:var(--dim);min-width:34px}
+  .log-body{flex:1;line-height:1.6}
+  .log-body b{font-family:var(--mono);color:var(--txt)}
+  .log-body b.dmg{color:var(--cyan)}
+  .log-body b.kill{color:var(--amber)}
+  .pill{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:5px;margin-right:4px;letter-spacing:.05em}
+  .pill.small{background:rgba(34,211,238,.12);color:var(--cyan-l);border:1px solid rgba(34,211,238,.3)}
+  .pill.large{background:rgba(167,139,250,.12);color:var(--violet-l);border:1px solid rgba(167,139,250,.3)}
+  .log-empty{color:var(--dim);font-size:12.5px;padding:12px 4px}
+
+  /* ---------- sim ---------- */
+  .sim-row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+  .sim-row label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+  .sim-row input{width:170px}
+  .sim-note{font-size:11.5px;color:var(--dim);line-height:1.7;margin-top:12px}
+  .ok{color:var(--green)}
+  .warn{color:var(--amber)}
+  .bad{color:var(--red)}
+
+  footer{margin-top:26px;text-align:center;font-size:11.5px;color:var(--dim);letter-spacing:.05em}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);z-index:50;
+    background:rgba(15,23,42,.96);border:1px solid rgba(34,211,238,.4);color:var(--txt);
+    padding:11px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;
+    transition:opacity .25s,transform .25s;box-shadow:0 18px 40px rgba(0,0,0,.6);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:920px){
+    .grid{grid-template-columns:1fr}
+    .panel{padding:16px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .arena{height:280px}
+    .target{width:150px;height:150px;right:8%}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.01ms !important;transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <p class="kicker">RM 同人企划 · 玩法验证</p>
+      <h1>1.6 伤害机制 <span>测试台</span></h1>
+      <p class="sub">小弹丸 <b>15</b> 点 · 大弹丸 <b>200</b> 点 · 每发弹丸独立判定，命中概率 <code>命中率 ×（1 − 闪避率）</code></p>
+    </div>
+    <div class="badges">
+      <span class="badge small">小弹丸<b>15</b></span>
+      <span class="badge large">大弹丸<b>200</b></span>
+      <span class="badge">靶机上限<b>500</b></span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- 参数 -->
+    <section class="panel">
+      <div class="panel-head"><h2>参数设置</h2><span class="hint">改动即时生效</span></div>
+
+      <div class="field">
+        <div class="field-label"><span>弹丸类型</span><span class="muted" id="dmgHint">15 点 / 发</span></div>
+        <div class="seg" id="typeSeg">
+          <button class="seg-btn active" data-type="small">小弹丸</button>
+          <button class="seg-btn" data-type="large">大弹丸</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>己方命中率</span><span class="val" id="hitVal">80%</span></div>
+        <input type="range" id="hitRange" min="0" max="100" step="1" value="80" aria-label="己方命中率" />
+        <div class="num-row">
+          <input type="number" id="hitNum" min="0" max="100" step="1" value="80" aria-label="己方命中率数值" />
+          <div class="quick" data-for="hit">
+            <button data-v="50">50%</button><button data-v="70">70%</button><button data-v="80">80%</button><button data-v="90">90%</button><button data-v="100">100%</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>敌方闪避率</span><span class="val" id="dodgeVal">20%</span></div>
+        <input type="range" id="dodgeRange" min="0" max="100" step="1" value="20" aria-label="敌方闪避率" />
+        <div class="num-row">
+          <input type="number" id="dodgeNum" min="0" max="100" step="1" value="20" aria-label="敌方闪避率数值" />
+          <div class="quick" data-for="dodge">
+            <button data-v="0">0%</button><button data-v="10">10%</button><button data-v="20">20%</button><button data-v="50">50%</button><button data-v="80">80%</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><span>每轮发弹量</span><span class="muted">1 – 200</span></div>
+        <div class="count-row">
+          <button class="mini" id="countMinus" aria-label="减少发弹量">−</button>
+          <input type="number" id="countNum" min="1" max="200" step="1" value="10" aria-label="每轮发弹量" />
+          <button class="mini" id="countPlus" aria-label="增加发弹量">+</button>
+        </div>
+        <div class="quick" style="margin-top:8px" id="countQuick">
+          <button data-c="1">1</button><button data-c="5">5</button><button data-c="10">10</button><button data-c="20">20</button><button data-c="50">50</button>
+        </div>
+      </div>
+
+      <div class="readouts">
+        <div class="ro"><span>单发命中概率</span><b id="roProb">64.0%</b></div>
+        <div class="ro"><span>单发期望伤害</span><b id="roPer">9.6</b></div>
+        <div class="ro"><span>每轮期望伤害</span><b id="roRound" class="violet">96.0</b></div>
+        <div class="ro"><span>击毁期望轮数</span><b id="roTurns" class="warm">5.2</b></div>
+      </div>
+    </section>
+
+    <!-- 战斗 -->
+    <section class="panel">
+      <div class="battle-top">
+        <div>
+          <span class="eyebrow">敌方靶机 · DUMMY</span>
+          <div class="hp-line">
+            <span class="hp-cur" id="hpCur">500</span>
+            <span class="hp-max">/ 500</span>
+            <span class="hp-pct" id="hpPct">100%</span>
+          </div>
+        </div>
+        <div class="round-badge">第 <b id="roundNum">0</b> 轮</div>
+      </div>
+
+      <div class="hp-track">
+        <div class="hp-fill" id="hpFill" style="width:100%"></div>
+        <div class="hp-ticks"></div>
+      </div>
+
+      <div class="arena" id="arena">
+        <div class="launcher" id="launcher"></div>
+        <div class="target" id="target">
+          <div class="ring a"></div>
+          <div class="ring b"></div>
+          <div class="ring c"></div>
+          <div class="core" id="core"></div>
+        </div>
+        <div class="kill-banner">目标击毁</div>
+      </div>
+
+      <div class="actions">
+        <button class="btn primary" id="fireBtn">开火一轮</button>
+        <button class="btn ghost" id="autoBtn">连续开火</button>
+        <button class="btn danger" id="resetBtn">重置血量</button>
+      </div>
+
+      <div class="chips" id="chips" aria-label="本轮弹着"></div>
+
+      <div class="stats">
+        <div class="stat"><span>累计发弹</span><b id="stShots">0</b></div>
+        <div class="stat"><span>累计命中</span><b class="cyan" id="stHits">0</b></div>
+        <div class="stat"><span>实测命中率</span><b class="green" id="stRate">—</b></div>
+        <div class="stat"><span>累计伤害</span><b class="amber" id="stDamage">0</b></div>
+        <div class="stat"><span>开火轮次</span><b id="stRounds">0</b></div>
+      </div>
+    </section>
+
+    <!-- 公式 -->
+    <section class="panel full">
+      <div class="panel-head"><h2>判定公式</h2><span class="hint">随参数实时计算 · 每发独立判定</span></div>
+      <div class="formula">
+        <div class="f-line"><span class="f-key">判定</span> p = 命中率 × (1 − 闪避率) = <b id="fHit">80%</b> × (1 − <b id="fDodge">20%</b>) = <b class="accent" id="fP">64.0%</b></div>
+        <div class="f-line"><span class="f-key">单发</span> E = p × 伤害 = <b id="fP2">64.0%</b> × <b id="fDmg">15</b> = <b id="fSingle">9.6</b> 点</div>
+        <div class="f-line"><span class="f-key">每轮</span> E × <b id="fCount">10</b> 发 = <b id="fRound">96.0</b> 点 · 击毁 500 HP 期望 <b id="fTurns">5.2</b> 轮</div>
+      </div>
+    </section>
+
+    <!-- 记录 -->
+    <section class="panel full">
+      <div class="panel-head"><h2>战斗记录</h2><span class="hint" id="logHint">最多保留 60 条</span></div>
+      <div class="log-list" id="logList">
+        <div class="log-empty" id="logEmpty">尚无记录 · 点击「开火一轮」开始模拟</div>
+      </div>
+    </section>
+
+    <!-- 统计验证 -->
+    <section class="panel full">
+      <div class="panel-head"><h2>概率验证</h2><span class="hint">大样本统计，检验判定公式是否符合预期</span></div>
+      <div class="sim-row">
+        <label>模拟发数
+          <input type="number" id="simN" value="20000" min="100" max="500000" step="1000" />
+        </label>
+        <button class="btn ghost" id="simBtn">运行统计验证</button>
+      </div>
+      <div class="readouts" id="simOut">
+        <div class="ro"><span>理论命中率</span><b id="simTheo">64.00%</b></div>
+        <div class="ro"><span>实测命中率</span><b id="simEmp">—</b></div>
+        <div class="ro"><span>偏差</span><b id="simDiff">—</b></div>
+        <div class="ro"><span>平均击毁轮数</span><b id="simTurns">—</b></div>
+      </div>
+      <p class="sim-note" id="simNote">按当前参数抽样，统计每发弹丸的实际命中频率，并与理论概率对比。</p>
+    </section>
+  </main>
+
+  <footer>数值依据《RM 同人游戏企划》1.6 伤害机制 · 单机离线运行</footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var MAX_HP = 500;
+  var DMG = { small: 15, large: 200 };
+  var LABEL = { small: "小弹丸", large: "大弹丸" };
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  var state = {
+    hp: MAX_HP,
+    hit: 80,
+    dodge: 20,
+    count: 10,
+    type: "small",
+    rounds: 0,
+    shots: 0,
+    hits: 0,
+    damage: 0,
+    firing: false,
+    auto: false,
+    session: 0
+  };
+
+  var arena = $("arena");
+  var target = $("target");
+  var core = $("core");
+  var launcher = $("launcher");
+
+  function prob() {
+    return clamp(state.hit / 100, 0, 1) * (1 - clamp(state.dodge / 100, 0, 1));
+  }
+
+  // 精确期望轮数：按 500 点血量逐点递推，考虑 "整发伤害溢出" 与 "单轮多发" 的实际情况
+  function expectedRounds(p, dmg, n) {
+    if (p <= 0) return Infinity;
+    var pmf = new Float64Array(n + 1);
+    if (p >= 1) {
+      pmf[n] = 1;
+    } else {
+      var q = 1 - p;
+      var term = Math.pow(q, n);
+      pmf[0] = term;
+      for (var k = 1; k <= n; k++) {
+        term = term * ((n - k + 1) / k) * (p / q);
+        pmf[k] = term;
+      }
+    }
+    var base = 1 - pmf[0];
+    if (base <= 0) return Infinity;
+    var E = new Float64Array(MAX_HP + 1);
+    for (var h = 1; h <= MAX_HP; h++) {
+      var s = 1;
+      for (var j = 1; j <= n; j++) {
+        var cut = j * dmg;
+        if (cut >= h) break;
+        s += pmf[j] * E[h - cut];
+      }
+      E[h] = s / base;
+    }
+    return E[MAX_HP];
+  }
+
+  function fmt(x, d) {
+    if (!isFinite(x)) return "∞";
+    return x.toFixed(d === undefined ? 1 : d);
+  }
+
+  /* ---------------- 参数与读数 ---------------- */
+  function refresh() {
+    var p = prob();
+    var dmg = DMG[state.type];
+    var turns = expectedRounds(p, dmg, state.count);
+
+    $("hitVal").textContent = state.hit + "%";
+    $("dodgeVal").textContent = state.dodge + "%";
+    $("dmgHint").textContent = dmg + " 点 / 发";
+    $("roProb").textContent = fmt(p * 100, 1) + "%";
+    $("roPer").textContent = fmt(p * dmg, 1);
+    $("roRound").textContent = fmt(p * dmg * state.count, 1);
+    $("roTurns").textContent = fmt(turns, 1);
+
+    $("fHit").textContent = state.hit + "%";
+    $("fDodge").textContent = state.dodge + "%";
+    $("fP").textContent = fmt(p * 100, 1) + "%";
+    $("fP2").textContent = fmt(p * 100, 1) + "%";
+    $("fDmg").textContent = dmg;
+    $("fSingle").textContent = fmt(p * dmg, 1);
+    $("fCount").textContent = state.count;
+    $("fRound").textContent = fmt(p * dmg * state.count, 1);
+    $("fTurns").textContent = fmt(turns, 1);
+
+    $("hitRange").value = state.hit;
+    $("dodgeRange").value = state.dodge;
+
+    document.querySelectorAll("#typeSeg .seg-btn").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.type === state.type);
+    });
+
+    resetSimOutputs();
+  }
+
+  function resetSimOutputs() {
+    $("simTheo").textContent = fmt(prob() * 100, 2) + "%";
+    $("simEmp").textContent = "—";
+    var d = $("simDiff");
+    d.textContent = "—";
+    d.className = "";
+    $("simTurns").textContent = "—";
+    $("simNote").textContent = "按当前参数抽样，统计每发弹丸的实际命中频率，并与理论概率对比。";
+  }
+
+  /* ---------------- 血量与统计 ---------------- */
+  function updateHpUI() {
+    var pct = (state.hp / MAX_HP) * 100;
+    $("hpFill").style.width = pct + "%";
+    $("hpCur").textContent = state.hp;
+    $("hpPct").textContent = pct.toFixed(0) + "%";
+    var cls = pct > 60 ? "" : pct > 30 ? "mid" : "low";
+    $("hpFill").className = "hp-fill " + cls;
+    $("hpCur").classList.toggle("low", pct <= 30);
+    arena.classList.toggle("destroyed", state.hp <= 0);
+  }
+
+  function updateStats() {
+    $("stShots").textContent = state.shots;
+    $("stHits").textContent = state.hits;
+    $("stDamage").textContent = state.damage;
+    $("stRounds").textContent = state.rounds;
+    $("stRate").textContent = state.shots ? fmt((state.hits / state.shots) * 100, 1) + "%" : "—";
+  }
+
+  /* ---------------- 特效 ---------------- */
+  function muzzlePoint() {
+    var a = arena.getBoundingClientRect();
+    var l = launcher.getBoundingClientRect();
+    return { x: l.right - a.left + 6, y: l.top - a.top + l.height / 2 };
+  }
+
+  function targetPoint() {
+    var a = arena.getBoundingClientRect();
+    var t = target.getBoundingClientRect();
+    return { x: t.left - a.left + t.width / 2, y: t.top - a.top + t.height / 2 };
+  }
+
+  function spawnTracer() {
+    var from = muzzlePoint();
+    var to = targetPoint();
+    var el = document.createElement("div");
+    el.className = "tracer" + (state.type === "large" ? " large" : "");
+    el.style.left = from.x + "px";
+    el.style.top = from.y + "px";
+    arena.appendChild(el);
+
+    var flash = document.createElement("div");
+    flash.className = "flash";
+    flash.style.left = from.x + "px";
+    flash.style.top = from.y + "px";
+    arena.appendChild(flash);
+    flash.animate(
+      [{ opacity: 0.95, transform: "translate(-50%,-50%) scale(.4)" },
+       { opacity: 0, transform: "translate(-50%,-50%) scale(1.6)" }],
+      { duration: 240, easing: "ease-out" }
+    );
+    setTimeout(function () { flash.remove(); }, 260);
+
+    var jitterX = (Math.random() * 34 - 17);
+    var jitterY = (Math.random() * 30 - 15);
+    var dx = to.x - from.x + jitterX;
+    var dy = to.y - from.y + jitterY;
+
+    var anim = el.animate(
+      [
+        { transform: "translate(-50%,-50%) scale(1)", opacity: 1 },
+        { transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px)) scale(.65)", opacity: 1 }
+      ],
+      { duration: 255, easing: "cubic-bezier(.25,.6,.4,1)" }
+    );
+    anim.onfinish = function () { el.remove(); };
+    setTimeout(function () { el.remove(); }, 400);
+  }
+
+  function pulseTarget() {
+    core.animate(
+      [{ transform: "scale(1)", filter: "brightness(1)" },
+       { transform: "scale(1.28)", filter: "brightness(1.9)" },
+       { transform: "scale(1)", filter: "brightness(1)" }],
+      { duration: 300, easing: "ease-out" }
+    );
+  }
+
+  function floatText(text, kind) {
+    var to = targetPoint();
+    var el = document.createElement("div");
+    el.className = "float " + kind;
+    el.textContent = text;
+    el.style.left = (to.x + (Math.random() * 90 - 45)) + "px";
+    el.style.top = (to.y + (Math.random() * 40 - 20)) + "px";
+    arena.appendChild(el);
+    setTimeout(function () { el.remove(); }, 1000);
+  }
+
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { t.classList.remove("show"); }, 1900);
+  }
+
+  /* ---------------- 记录 ---------------- */
+  function addLog(html) {
+    var empty = $("logEmpty");
+    if (empty) empty.remove();
+    var list = $("logList");
+    var row = document.createElement("div");
+    row.className = "log-item";
+    row.innerHTML = html;
+    list.insertBefore(row, list.firstChild);
+    while (list.children.length > 60) list.removeChild(list.lastChild);
+  }
+
+  function renderChips(results) {
+    var box = $("chips");
+    box.innerHTML = "";
+    results.forEach(function (hit) {
+      var c = document.createElement("span");
+      c.className = "chip " + (hit ? "hit" : "miss") + (state.type === "large" ? " large" : "");
+      c.title = hit ? "命中" : "未命中";
+      box.appendChild(c);
+    });
+  }
+
+  /* ---------------- 开火 ---------------- */
+  function setBusy(busy) {
+    $("fireBtn").disabled = busy || state.auto;
+    $("autoBtn").disabled = false;
+  }
+
+  async function fireRound() {
+    if (state.firing) return;
+    if (state.hp <= 0) { toast("靶机已被击毁，请先重置血量"); return; }
+
+    state.firing = true;
+    setBusy(true);
+
+    var token = state.session;
+    var n = state.count;
+    var dmg = DMG[state.type];
+    var p = prob();
+    var results = [];
+    for (var i = 0; i < n; i++) results.push(Math.random() < p);
+
+    var left = state.hp;
+    var applied = results.map(function (hit) {
+      if (!hit) return 0;
+      var a = Math.min(dmg, left);
+      left -= a;
+      return a;
+    });
+    var hitCount = results.filter(Boolean).length;
+    var actual = applied.reduce(function (s, v) { return s + v; }, 0);
+
+    state.rounds += 1;
+    state.shots += n;
+    state.hits += hitCount;
+    state.damage += actual;
+    $("roundNum").textContent = state.rounds;
+
+    var hp0 = state.hp;
+    var cum = 0;
+    var step = n > 1 ? Math.min(90, Math.max(8, 1000 / (n - 1))) : 0;
+    var travel = 255;
+
+    var jobs = results.map(function (hit, idx) {
+      return new Promise(function (resolve) {
+        setTimeout(function () {
+          spawnTracer();
+          setTimeout(function () {
+            if (token !== state.session) { resolve(); return; }
+            cum += applied[idx];
+            state.hp = Math.max(0, hp0 - cum);
+            if (applied[idx] > 0) {
+              floatText("+" + applied[idx], "hit");
+              pulseTarget();
+            } else if (hit) {
+              floatText("溢出", "over");
+            } else {
+              floatText("MISS", "miss");
+            }
+            updateHpUI();
+            resolve();
+          }, travel);
+        }, idx * step);
+      });
+    });
+
+    await Promise.all(jobs);
+
+    if (token !== state.session) {
+      return;
+    }
+
+    renderChips(results);
+    updateStats();
+
+    var over = applied.reduce(function (s, v) { return s + v; }, 0);
+    var overNote = (hitCount * dmg > over) ? " · 溢出 " + ((hitCount * dmg) - over) : "";
+    addLog(
+      '<span class="log-idx">R' + String(state.rounds).padStart(2, "0") + "</span>" +
+      '<span class="log-body"><span class="pill ' + state.type + '">' + LABEL[state.type] + " ×" + n + "</span>" +
+      "命中 <b>" + hitCount + "</b> 发 · 造成 <b class=\"dmg\">" + over + "</b> 伤害" + overNote +
+      " · 剩余 HP <b>" + state.hp + "</b></span>"
+    );
+
+    state.firing = false;
+    setBusy(false);
+
+    if (state.hp <= 0) {
+      toast("目标已击毁 · 共 " + state.rounds + " 轮");
+    }
+  }
+
+  async function toggleAuto() {
+    if (state.auto) { state.auto = false; return; }
+    if (state.hp <= 0) { toast("靶机已被击毁，请先重置血量"); return; }
+
+    state.auto = true;
+    var btn = $("autoBtn");
+    btn.textContent = "停止连射";
+    btn.classList.add("active");
+    $("fireBtn").disabled = true;
+
+    while (state.auto && state.hp > 0) {
+      await fireRound();
+      if (!state.auto || state.hp <= 0) break;
+      await sleep(360);
+    }
+
+    state.auto = false;
+    btn.textContent = "连续开火";
+    btn.classList.remove("active");
+    $("fireBtn").disabled = false;
+  }
+
+  function resetBattle() {
+    state.session += 1;
+    state.firing = false;
+    state.auto = false;
+    $("autoBtn").textContent = "连续开火";
+    $("autoBtn").classList.remove("active");
+    state.hp = MAX_HP;
+    state.rounds = 0;
+    state.shots = 0;
+    state.hits = 0;
+    state.damage = 0;
+    $("roundNum").textContent = "0";
+    $("chips").innerHTML = "";
+    $("logList").innerHTML = '<div class="log-empty" id="logEmpty">尚无记录 · 点击「开火一轮」开始模拟</div>';
+    updateHpUI();
+    updateStats();
+    $("fireBtn").disabled = false;
+    toast("血量已重置为 500");
+  }
+
+  /* ---------------- 统计验证 ---------------- */
+  function runSim() {
+    var N = clamp(parseInt($("simN").value, 10) || 20000, 100, 500000);
+    var p = prob();
+    var dmg = DMG[state.type];
+    var n = state.count;
+
+    var hits = 0;
+    for (var i = 0; i < N; i++) if (Math.random() < p) hits++;
+    var emp = hits / N;
+    var sigma = Math.sqrt(Math.max(p * (1 - p), 1e-9) / N);
+    var diff = (emp - p) * 100;
+    var z = sigma > 0 ? Math.abs(emp - p) / sigma : 0;
+
+    $("simTheo").textContent = fmt(p * 100, 2) + "%";
+    $("simEmp").textContent = fmt(emp * 100, 2) + "%";
+    var dEl = $("simDiff");
+    dEl.textContent = (diff >= 0 ? "+" : "") + fmt(diff, 2) + " pp";
+    dEl.className = Math.abs(diff) <= 3 * sigma * 100 ? "ok" : "warn";
+
+    var expected = expectedRounds(p, dmg, n);
+    var note = "理论单发命中率 p = " + fmt(p * 100, 2) + "%，在 " + N.toLocaleString() + " 次独立判定中实测为 " +
+      fmt(emp * 100, 2) + "%，偏差 " + (diff >= 0 ? "+" : "") + fmt(diff, 2) + " 个百分点（" +
+      fmt(z, 1) + "σ）。";
+
+    var turnsEl = $("simTurns");
+    if (!isFinite(expected)) {
+      turnsEl.textContent = "∞";
+      note += " 当前 p = 0，无法击毁目标。";
+    } else if (expected > 1200) {
+      turnsEl.textContent = fmt(expected, 0) + "（理论）";
+      note += " 期望击毁轮数约 " + fmt(expected, 0) + " 轮，样本战斗耗时过长，仅给出理论值。";
+    } else {
+      var battles = expected <= 200 ? 200 : 40;
+      var cap = Math.min(50000, Math.ceil(expected * 6) + 40);
+      var budget = 40e6;
+      if (battles * cap * n > budget) {
+        battles = Math.max(3, Math.floor(budget / (cap * n)));
+      }
+      var total = 0;
+      var done = 0;
+      for (var b = 0; b < battles; b++) {
+        var hp = MAX_HP;
+        var r = 0;
+        while (hp > 0 && r < cap) {
+          r++;
+          for (var k = 0; k < n && hp > 0; k++) if (Math.random() < p) hp -= dmg;
+        }
+        if (hp <= 0) { total += r; done++; }
+      }
+      turnsEl.textContent = done ? fmt(total / done, 1) + " 轮" : "—";
+      note += " " + done + " 场完整战斗的平均击毁轮数为 " + (done ? fmt(total / done, 1) : "—") +
+        " 轮，理论值 " + fmt(expected, 1) + " 轮。";
+    }
+
+    $("simNote").textContent = note;
+    toast("统计完成：" + N.toLocaleString() + " 发");
+  }
+
+  /* ---------------- 绑定 ---------------- */
+  document.querySelectorAll("#typeSeg .seg-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.type = btn.dataset.type;
+      refresh();
+    });
+  });
+
+  $("hitRange").addEventListener("input", function () {
+    state.hit = clamp(parseInt(this.value, 10) || 0, 0, 100);
+    $("hitNum").value = state.hit;
+    refresh();
+  });
+  $("hitNum").addEventListener("input", function () {
+    var v = parseInt(this.value, 10);
+    if (isNaN(v)) return;
+    state.hit = clamp(v, 0, 100);
+    $("hitRange").value = state.hit;
+    refresh();
+  });
+  $("hitNum").addEventListener("blur", function () { this.value = state.hit; });
+
+  $("dodgeRange").addEventListener("input", function () {
+    state.dodge = clamp(parseInt(this.value, 10) || 0, 0, 100);
+    $("dodgeNum").value = state.dodge;
+    refresh();
+  });
+  $("dodgeNum").addEventListener("input", function () {
+    var v = parseInt(this.value, 10);
+    if (isNaN(v)) return;
+    state.dodge = clamp(v, 0, 100);
+    $("dodgeRange").value = state.dodge;
+    refresh();
+  });
+  $("dodgeNum").addEventListener("blur", function () { this.value = state.dodge; });
+
+  function setCount(v) {
+    state.count = clamp(v, 1, 200);
+    $("countNum").value = state.count;
+    refresh();
+  }
+  $("countNum").addEventListener("input", function () {
+    var v = parseInt(this.value, 10);
+    if (isNaN(v)) return;
+    state.count = clamp(v, 1, 200);
+    refresh();
+  });
+  $("countNum").addEventListener("blur", function () { this.value = state.count; });
+  $("countMinus").addEventListener("click", function () { setCount(state.count - 1); });
+  $("countPlus").addEventListener("click", function () { setCount(state.count + 1); });
+  $("countQuick").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-c]");
+    if (b) setCount(parseInt(b.dataset.c, 10));
+  });
+
+  document.querySelectorAll(".quick[data-for]").forEach(function (box) {
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-v]");
+      if (!b) return;
+      var v = clamp(parseInt(b.dataset.v, 10), 0, 100);
+      if (box.dataset.for === "hit") {
+        state.hit = v; $("hitNum").value = v;
+      } else {
+        state.dodge = v; $("dodgeNum").value = v;
+      }
+      refresh();
+    });
+  });
+
+  $("fireBtn").addEventListener("click", function () { fireRound(); });
+  $("autoBtn").addEventListener("click", toggleAuto);
+  $("resetBtn").addEventListener("click", resetBattle);
+  $("simBtn").addEventListener("click", runSim);
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.closest && e.target.closest("input,button,select,textarea")) return;
+    if (e.code === "Space") { e.preventDefault(); fireRound(); }
+    if (e.key === "r" || e.key === "R") resetBattle();
+  });
+
+  /* 初始化 */
+  refresh();
+  updateHpUI();
+  updateStats();
+  renderChips([]);
+})();
+</script>
+</body>
+</html>

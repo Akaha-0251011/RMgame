@@ -1,0 +1,22 @@
+; Godot 4.7 竖切原型：验证 2.1.2 Web 版规则层可移植性
+; 仅用于可行性论证，不是完整移植
+
+config_version=5
+
+[application]
+
+config/name="RM Auto Chess - Godot Slice"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1180
+window/size/viewport_height=760
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
