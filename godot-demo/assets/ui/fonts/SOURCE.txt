@@ -1,0 +1,5 @@
+Noto Sans SC — https://github.com/google/fonts/tree/main/ofl/notosanssc
+Rajdhani — https://github.com/google/fonts/tree/main/ofl/rajdhani
+ZCOOL QingKe HuangYou — https://github.com/google/fonts/tree/main/ofl/zcoolqingkehuangyou
+
+The three bundled font files are unchanged upstream binaries distributed under the SIL Open Font License 1.1. The corresponding notices are included in this directory.

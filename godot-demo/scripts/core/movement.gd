@@ -4,21 +4,24 @@ extends RefCounted
 
 const Board := preload("res://scripts/core/board.gd")
 const Units := preload("res://scripts/core/units.gd")
+const Catalog := preload("res://scripts/core/catalog.gd")
 
 static func move_budget(u: Dictionary, st: Dictionary) -> int:
 	var p: int = int(u["power"])
 	if u["type"] == "heavy":
 		return 2 if p > 50 else 1
-	if p > 90:
-		return 3
-	if p >= 60:
-		return 2
-	return 1
+	var thresholds: Array = Catalog.infantry_terrain_traits(u).get("move_thresholds", [60, 91])
+	var steps := 1
+	for threshold in thresholds:
+		if p < threshold:
+			break
+		steps += 1
+	return steps
 
 static func budget_left(u: Dictionary, st: Dictionary) -> int:
 	return maxi(0, move_budget(u, st) - int(u["moves_used"]))
 
-# 构型限制：重装禁隧道和高地，过洞禁高地，狗腿禁隧道。
+# 重装禁止进入隧道与高地。轻型单位由构型决定。
 static func can_enter(u: Dictionary, t: String) -> bool:
 	if u["type"] == "heavy":
 		return t != "tunnel" and t != "highland"

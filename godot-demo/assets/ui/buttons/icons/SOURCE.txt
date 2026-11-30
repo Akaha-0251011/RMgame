@@ -1,0 +1,3 @@
+Lucide Icons
+https://raw.githubusercontent.com/lucide-icons/lucide/4bf621064bed45d114ba31435b85760513830d1c
+SVG stroke and rasterization size adapted for tinting in Godot.

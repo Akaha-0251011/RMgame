@@ -58,7 +58,8 @@ static func is_protected(unit: Dictionary) -> bool:
 	return unit["invincible"] > 0 or (unit.get("assembly") == "unassembled" and Board.on_supply(unit["side"], unit["cell"]))
 
 static func can_assemble(unit: Dictionary) -> bool:
-	return unit.get("type") == "heavy" and unit.get("assembly") == "unassembled" and unit["alive"] and unit["cell"] == own_workbench(unit) and unit["declared"] == "none"
+	return (unit.get("type") == "heavy" and unit.get("assembly") == "unassembled" and unit["alive"]
+		and unit["cell"] == own_workbench(unit) and unit["declared"] == "none" and not unit.get("assembly_failed", false))
 
 static func assemble(unit: Dictionary) -> bool:
 	if not can_assemble(unit):

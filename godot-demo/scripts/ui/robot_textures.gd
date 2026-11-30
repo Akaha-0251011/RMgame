@@ -16,6 +16,26 @@ const FADE_MSEC := 180
 const MODEL_DIRECTIONS := 8
 const MODEL_ATLAS_COLUMNS := 4
 const BATTLE_TILE := 256
+const ART_KEYS := ["infantry", "infantry-tunnel", "infantry-dogleg", "sentry", "sentry-tunnel", "heavy"]
+const SPEC_ART := {
+	"infantry": {"tunnel": "infantry-tunnel", "dogleg": "infantry-dogleg"},
+	"sentry": {"tunnel": "sentry-tunnel"},
+}
+
+static func art_key(type: String, spec: String) -> String:
+	return SPEC_ART.get(type, {}).get(spec, type)
+
+static func warm(view: String) -> void:
+	for key: String in ART_KEYS:
+		get_art(key, view)
+
+static func is_warming(view: String) -> bool:
+	var kind := _art_kind(view)
+	for art: String in ART_KEYS:
+		var key := art + "-" + kind
+		if pending.has(key) or workers.has(key):
+			return true
+	return false
 
 static func get_art(type: String, view: String) -> Texture2D:
 	var kind := _art_kind(view)
@@ -77,12 +97,15 @@ static func _art_kind(view: String) -> String:
 	return "reference"
 
 static func is_loading() -> bool:
-	if not pending.is_empty() or not workers.is_empty():
+	if has_pending():
 		return true
 	for timestamp: int in ready_at.values():
 		if Time.get_ticks_msec() - timestamp < FADE_MSEC:
 			return true
 	return false
+
+static func has_pending() -> bool:
+	return not pending.is_empty() or not workers.is_empty()
 
 static func _prepare(source: Image, request: Dictionary) -> Dictionary:
 	match request["kind"]:

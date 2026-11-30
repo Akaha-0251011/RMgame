@@ -15,6 +15,44 @@ static var neutral: Image
 static var variants: Image
 static var map_texture: ImageTexture
 static var current := ""
+static var requests: Array[String] = []
+static var loading := false
+
+static func _paths() -> Array[String]:
+	if ResourceLoader.exists(MODEL_BASE_PATH, "Texture2D") and ResourceLoader.exists(MODEL_PATCH_PATH, "Texture2D"):
+		return [MODEL_BASE_PATH, MODEL_PATCH_PATH]
+	return [BASE_PATH, PATCH_PATH]
+
+static func warm() -> void:
+	if neutral != null or loading:
+		return
+	for path in _paths():
+		if ResourceLoader.exists(path, "Texture2D") and ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+			requests.append(path)
+	loading = not requests.is_empty()
+
+static func poll() -> void:
+	if not loading:
+		return
+	for path in requests:
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return
+	var textures: Array[Texture2D] = []
+	for path in requests:
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			textures.append(ResourceLoader.load_threaded_get(path) as Texture2D)
+	requests.clear()
+	loading = false
+	if textures.size() == 2 and textures[0] != null and textures[1] != null:
+		_prepare(textures[0], textures[1])
+
+static func _prepare(base: Texture2D, atlas: Texture2D) -> void:
+	if base == null or atlas == null:
+		return
+	neutral = base.get_image()
+	variants = atlas.get_image()
+	neutral.convert(Image.FORMAT_RGBA8)
+	variants.convert(Image.FORMAT_RGBA8)
 
 static func zone_rect(name: String) -> Rect2i:
 	var cells: Array = Board.CAPTURE_ZONES[name]
@@ -32,17 +70,14 @@ static func patch_rect(name: String, owner: String) -> Rect2i:
 
 static func get_map(zones: Dictionary) -> Texture2D:
 	if neutral == null:
-		var modeled := ResourceLoader.exists(MODEL_BASE_PATH, "Texture2D") and ResourceLoader.exists(MODEL_PATCH_PATH, "Texture2D")
-		var base_path := MODEL_BASE_PATH if modeled else BASE_PATH
-		var patch_path := MODEL_PATCH_PATH if modeled else PATCH_PATH
-		if not ResourceLoader.exists(base_path, "Texture2D") or not ResourceLoader.exists(patch_path, "Texture2D"):
+		if loading:
 			return null
-		var base: Texture2D = load(base_path)
-		var atlas: Texture2D = load(patch_path)
-		neutral = base.get_image()
-		variants = atlas.get_image()
-		neutral.convert(Image.FORMAT_RGBA8)
-		variants.convert(Image.FORMAT_RGBA8)
+		var paths := _paths()
+		if not ResourceLoader.exists(paths[0], "Texture2D") or not ResourceLoader.exists(paths[1], "Texture2D"):
+			return null
+		_prepare(load(paths[0]), load(paths[1]))
+		if neutral == null:
+			return null
 	var key := ""
 	for name: String in Board.CAPTURE_ZONES:
 		key += zones.get(name, {}).get("owner", "none").left(1)

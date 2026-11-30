@@ -100,7 +100,7 @@ static func damage_number(cv: CanvasItem, center: Vector2, trace: Dictionary, cl
 	if clear_side != 0.0:
 		offset = float([39.0, -38.0, 55.0][lane]) * clear_side
 	var emphasis: bool = trace["ammo_kind"] == "big" or trace.get("destroyed", false)
-	var font := ThemeDB.fallback_font
+	var font := preload("res://assets/ui/fonts/readout.tres")
 	var size := roundi((22.0 if emphasis else 17.0) + 4.0 * (1.0 - smoothstep(0.0, 0.19, phase)))
 	var alpha := 1.0 - smoothstep(0.42, 1.0, phase)
 	var label := "−%d" % damage

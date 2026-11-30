@@ -5,7 +5,7 @@ extends RefCounted
 const DEFAULTS := {
 	"baseHit": 80.0,       # 双方基础命中 %
 	"baseDodge": 0.20,     # 双方基础闪避
-	"goldStart": 200,
+	"goldStart": 50,
 	"goldRate": 40,
 	"smallPrice": 10,      # 小弹丸单价（1 包 10 发）
 	"bigPrice": 10,        # 大弹丸单价（1 发）
@@ -14,7 +14,7 @@ const DEFAULTS := {
 	"defBuffMul": 0.85,    # 高地防御增益：受伤 ×0.85
 	"heatBuffMul": 1.5,    # 隧道回合末冷却倍率
 	"powerStart": 60,      # 原型调试值（文档从低功率起步）
-	"powerRegen": 10,
+	"powerRegen": 9,        # 哨兵与重装每轮恢复，步兵使用底盘数值
 	"evadeCost": 30,       # 规避消耗功率
 	"evadeDodge": 0.30,    # 规避附加闪避
 	"powerDodge": 0.0015,  # 每点功率附加闪避

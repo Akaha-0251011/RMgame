@@ -53,8 +53,41 @@ static func run() -> Dictionary:
 	for side in ["ally", "enemy"]:
 		var cell := "A2" if side == "ally" else "H7"
 		var sentry := Units.make("S", side, "sentry", cell, 60)
+		_ok("sentry opens with 60 rounds and can declare at most 12", sentry["ammo"] == 60
+			and Combat.declare(sentry, st, 15) == 12 and sentry["ammo"] == 48)
 		sentry["ammo"] = 0
 		_ok("AI cannot replenish sentry ammo", AI.buy([sentry], side, 200, st) == 200 and sentry["ammo"] == 0)
+	var sentry_heat := Units.make("SH", "ally", "sentry", "B3", 60)
+	var sustained_shots := []
+	for round_no in range(1, 6):
+		sustained_shots.append(Combat.declare(sentry_heat, st))
+		RoundRules.apply([sentry_heat], {"round": round_no, "settings": st})
+	_ok("sentry heat caps consecutive fire and forces a cooling round",
+		sentry_heat["heat_max"] == 18 and sustained_shots == [12, 12, 10, 0, 12], str(sustained_shots))
+	var tunnel_sentry := Units.make("TS", "ally", "sentry", "B1", 100)
+	tunnel_sentry["spec"] = "tunnel"
+	_ok("sentry obtains two rounds of boosted cooling on crossing the tunnel",
+		Movement.advance([tunnel_sentry], tunnel_sentry, Board.cell("C1"), st, [])
+		and Movement.advance([tunnel_sentry], tunnel_sentry, Board.cell("D1"), st, [])
+		and tunnel_sentry["heat_buff"] == 2 and Combat.cooling_of(tunnel_sentry, st) == 12
+		and Combat.shot_capacity(tunnel_sentry, st) == 14)
+	var idle := tunnel_sentry.duplicate()
+	for round_no in [1, 2]:
+		RoundRules.apply([idle], {"round": round_no, "settings": st})
+	_ok("two idle rounds still end sentry tunnel cooling and the shot bonus",
+		idle["heat_buff"] == 0 and Combat.cooling_of(idle, st) == 8 and Combat.shot_capacity(idle, st) == 12)
+	var tunnel_target := Units.make("TT", "enemy", "infantry", "E1", 60)
+	tunnel_sentry["heat"] = 10
+	AI.declare_side([tunnel_sentry, tunnel_target], "ally", st, "sentry")
+	_ok("boosted sentry leaves one heat point to stay able to fire",
+		tunnel_sentry["fired"] == 7 and tunnel_sentry["heat"] == 17 and tunnel_sentry["overheat"] == 0)
+	RoundRules.apply([tunnel_sentry], {"round": 3, "settings": st})
+	_ok("sentry gains shot room and has one round of tunnel cooling left",
+		tunnel_sentry["heat"] == 5 and tunnel_sentry["heat_buff"] == 1 and Combat.shot_capacity(tunnel_sentry, st) == 13)
+	AI.declare_side([tunnel_sentry, tunnel_target], "ally", st, "sentry")
+	RoundRules.apply([tunnel_sentry], {"round": 4, "settings": st})
+	_ok("sentry returns to baseline after two boosted rounds",
+		tunnel_sentry["heat_buff"] == 0 and Combat.cooling_of(tunnel_sentry, st) == 8)
 	var ally_goal := Board.cell("D3")
 	var enemy_goal := Board.opposite(ally_goal)
 	_ok("mirrored shortest-path tie-break", Movement.step_toward([enemy_heavy], enemy_heavy, [enemy_goal])
@@ -129,6 +162,41 @@ static func run() -> Dictionary:
 	_ok("shot capacity overheated 0", Combat.shot_capacity(infantry, st) == 0)
 
 	# movement：预算、通行、可达与地形跨越
+	var mobile_infantry := Units.make("MB", "ally", "infantry", "B1", 92)
+	var stable_infantry := Units.make("DG", "enemy", "infantry", "D3", 60)
+	mobile_infantry["spec"] = "balance"
+	stable_infantry["spec"] = "dogleg"
+	var mobile_budgets := []
+	var stable_budgets := []
+	for power in [39, 40, 59, 60, 74, 75, 90, 91, 92, 100]:
+		mobile_infantry["power"] = power
+		stable_infantry["power"] = power
+		mobile_budgets.append(Movement.move_budget(mobile_infantry, st))
+		stable_budgets.append(Movement.move_budget(stable_infantry, st))
+	_ok("balance reaches four steps at 92 and dogleg retains standard thresholds",
+		mobile_budgets == [1, 2, 2, 2, 2, 3, 3, 3, 4, 4]
+		and stable_budgets == [1, 1, 1, 2, 2, 2, 2, 3, 3, 3])
+	_ok("balance can plan four steps",
+		Movement.reachable([mobile_infantry], mobile_infantry, st).get(Board.cell("B5")) == 4)
+	_ok("both infantry profiles enter highland, including actual movement",
+		Movement.advance([stable_infantry], stable_infantry, Board.cell("C3"), st, [])
+		and Movement.advance([mobile_infantry], mobile_infantry, Board.cell("B2"), st, [])
+		and Movement.advance([mobile_infantry], mobile_infantry, Board.cell("C2"), st, [])
+		and stable_infantry["def_buff"] > 0 and mobile_infantry["def_buff"] > 0)
+	mobile_infantry["power"] = 60
+	stable_infantry["power"] = 60
+	_ok("dogleg is more accurate with equal base dodge",
+		is_equal_approx(Combat.dodge_of(mobile_infantry, st), 0.29)
+		and is_equal_approx(Combat.dodge_of(stable_infantry, st), 0.29)
+		and is_equal_approx(Combat.hit_chance(mobile_infantry, stable_infantry, st), 0.5254)
+		and is_equal_approx(Combat.hit_chance(stable_infantry, mobile_infantry, st), 0.6106))
+	mobile_infantry["evading"] = true
+	stable_infantry["evading"] = true
+	mobile_infantry["power"] = 30
+	stable_infantry["power"] = 30
+	_ok("balance spends the same power for a smaller evade bonus",
+		is_equal_approx(Combat.dodge_of(mobile_infantry, st), 0.465)
+		and is_equal_approx(Combat.dodge_of(stable_infantry, st), 0.545))
 	var inf_t := Units.make("T3", "ally", "infantry", "D3", 60)
 	var inf_d := Units.make("T4", "ally", "infantry", "D3", 60)
 	var hv := Units.make("T5", "ally", "heavy", "H7", 60)
@@ -182,8 +250,21 @@ static func run() -> Dictionary:
 	_ok("a fallen robot can revive in its own reserved cell", Movement.can_stand(fallen_roster, fallen, fallen["cell"]))
 
 	# 重装装配的游标判定
-	_ok("assembly hits at center", Qte.hit(0.5, 20.0))
-	_ok("assembly misses outside green zone", not Qte.hit(0.62, 20.0))
+	var calibration := Qte.begin({}, false)
+	_ok("assembly waits for input", Qte.advance(calibration, 3.0, false).is_empty() and calibration["elapsed"] == 0.0)
+	calibration["started"] = true
+	var starting_progress: float = calibration["progress"]
+	Qte.advance(calibration, 0.10, true)
+	_ok("tracking for one tap raises assembly progress without completing", calibration["progress"] > starting_progress and calibration["progress"] < 1.0)
+	_ok("constant hold cannot finish practice calibration", Qte.advance(calibration, Qte.ATTEMPT_TIME, true) == "failed")
+	var rookie := Qte.begin({}, true, false, "rookie")
+	var standard := Qte.begin({}, true, false, "standard")
+	var veteran := Qte.begin({}, true, false, "veteran")
+	_ok("assembly band shrinks with difficulty", rookie["width"] > standard["width"] and standard["width"] > veteran["width"])
+	_ok("assembly signal speeds up with difficulty", rookie["speed"] < standard["speed"] and standard["speed"] < veteran["speed"])
+	_ok("assembly misses cost more progress at higher difficulty", rookie["loss"] < standard["loss"] and standard["loss"] < veteran["loss"])
+	var demonstration := Qte.begin({}, false, true)
+	_ok("assembly demo fills the progress meter", Qte.advance(demonstration, 3.0, false) == "success")
 
 	# economy：仅允许在己方补给区兑换
 	var at_supply := Units.make("B1", "ally", "infantry", "A1", 60)
@@ -251,10 +332,12 @@ static func run() -> Dictionary:
 	_ok("resolve clears fired counts", shooter["fired"] == 0 and defender["fired"] == 0)
 
 	# victory：归零与计分
-	_ok("victory ally zero", Victory.check(0, 10)["msg"] == "我方控制度归零，失败")
-	_ok("victory enemy zero", Victory.check(10, 0)["msg"] == "敌方控制度归零，胜利")
-	_ok("victory none", Victory.check(10, 10)["over"] == false)
-	_ok("same-tick control zero", Victory.check(0, 0)["winner"] == "draw")
+	_ok("victory ally zero despite higher damage", Victory.check(0, 10, 100, 0)["winner"] == "enemy")
+	_ok("victory enemy zero despite higher damage", Victory.check(10, 0, 0, 100)["winner"] == "ally")
+	_ok("victory none", Victory.check(10, 10, 10, 100)["over"] == false)
+	_ok("same-tick control zero with equal damage draws", Victory.check(0, 0, 100, 100)["winner"] == "draw")
+	_ok("same-tick control zero with higher ally damage", Victory.check(0, 0, 101, 100)["winner"] == "ally")
+	_ok("same-tick control zero with higher enemy damage", Victory.check(0, 0, 100, 101)["winner"] == "enemy")
 	_ok("control before damage and health", Victory.by_score(20, 17, 0, 100, 10, 100)["winner"] == "ally")
 	_ok("damage before health", Victory.by_score(20, 20, 10, 20, 100, 10)["winner"] == "enemy")
 	_ok("health breaks tied damage", Victory.by_score(20, 20, 100, 100, 11, 10)["winner"] == "ally")
@@ -307,7 +390,7 @@ static func run() -> Dictionary:
 	hurt["hp"] = 100
 	RoundRules.apply([hurt], {"round": 2, "settings": st})
 	_ok("supply heal 50%", hurt["hp"] == 250, str(hurt["hp"]))
-	_ok("power regen cap", hurt["power"] == 70)
+	_ok("base power recovery per round", hurt["power"] == 69)
 	hurt["power"] = 100
 	RoundRules.apply([hurt], {"round": 2, "settings": st})
 	_ok("power cap 100", hurt["power"] == 100)

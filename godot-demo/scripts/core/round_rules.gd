@@ -13,6 +13,7 @@ static func apply(units: Array, ctx: Dictionary) -> Array:
 	var st: Dictionary = ctx["settings"]
 	var lines := []
 	for u in units:
+		u.erase("assembly_failed")
 		if not u["alive"]:
 			if revive_remaining(u, round_no, st) == 0:
 				var line := revive(u, units)
@@ -32,8 +33,6 @@ static func apply(units: Array, ctx: Dictionary) -> Array:
 			u["heat_buff"] -= 1
 		if u["overheat"] > 0:
 			u["overheat"] = int(u["overheat"]) - 1
-			if u["overheat"] == 0:
-				u["heat"] = 0
 		u["power"] = mini(Units.power_cap(u), int(u["power"]) + Units.power_recovery(u, st))
 		u["moves_used"] = 0
 		u["evading"] = false

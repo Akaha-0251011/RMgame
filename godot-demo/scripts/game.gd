@@ -7,7 +7,7 @@ extends Node2D
 # 调试参数：
 #   --selftest        无头跑一局自动对战并打印结果
 #   --autoplay        显示窗口自动打完整局
-#   --preview=move|over   模拟对局后停在指定阶段
+#   --preview=move|over|over-loss|over-draw   模拟对局后停在指定阶段
 #   --shot=PATH       等界面素材就绪后存图并退出
 #   --sim=N --simseed=S           无头跑 N 局固定种子，打印可回归的数值
 
@@ -28,13 +28,22 @@ const Orders := preload("res://scripts/core/orders.gd")
 const Vision := preload("res://scripts/core/vision.gd")
 const Tutorial := preload("res://scripts/core/tutorial.gd")
 const View := preload("res://scripts/ui/view.gd")
-const ArenaArt := preload("res://scripts/ui/arena_art.gd")
+const MatchResult := preload("res://scripts/ui/match_result.gd")
+const RobotPresentation := preload("res://scripts/ui/robot_presentation.gd")
+const RobotScene := preload("res://scenes/robot_presentation.tscn")
 const RobotTextures := preload("res://scripts/ui/robot_textures.gd")
 const BattleMotion := preload("res://scripts/ui/battle_motion.gd")
 const BattleEffects := preload("res://scripts/ui/battle_effects.gd")
+const StatusFx := preload("res://scripts/ui/status_fx.gd")
+const FlowTransition := preload("res://scripts/ui/flow_transition.gd")
+const MatchMusic := preload("res://scripts/audio/match_music.gd")
+const BattleAudio := preload("res://scripts/audio/battle_audio.gd")
+const ArenaTextures := preload("res://scripts/ui/arena_texture.gd")
 const ModuleTest := preload("res://tests/module_test.gd")
 
 var st: Dictionary = Settings.fresh()
+var robot_presentations: Array[RobotPresentation] = []
+@onready var robot_layer: Node = $RobotPresentations
 var units: Array = []
 var logs: Array = []
 var log_open := false
@@ -71,11 +80,15 @@ var sentry_step := 0
 var sentry_ai := true
 var qte: Dictionary = {}
 var auto_mode := false
+var match_mode := ""
+var ai_level := "standard"
+var confirm_stationary := false
 var autoplay := false
 var busy := false
 var auto_t := 0.0
 var over_msg := ""
 var winner := ""
+var result_elapsed := -1.0
 var toast := ""
 var toast_t := 0.0
 var toast_is_error := false
@@ -99,6 +112,18 @@ var assessment_stage := 0
 var assessment_passed := false
 var unlocked_lesson := 0
 var windowed_mode := Window.MODE_WINDOWED
+const PREFERENCES_PATH := "user://preferences.cfg"
+const NO_VOLUME_POINTER := -2
+const VOLUME_BUSES := {"master": &"Master", "music": &"Music", "sfx": &"SFX"}
+var volume_levels := {"master": 100, "music": 100, "sfx": 100}
+var volume_channel := "master"
+var volume_pointer := NO_VOLUME_POINTER
+var flow := FlowTransition.new()
+var flow_enabled := false
+var match_music: MatchMusic
+var battle_audio: BattleAudio
+var audible_evaders := {}
+var status_bursts := {}
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -116,6 +141,7 @@ func _ready() -> void:
 	new_game()
 	autoplay = "--autoplay" in args
 	if autoplay:
+		match_mode = "showcase"
 		auto_mode = true
 	if sim_games > 0:
 		call_deferred("_sim")
@@ -127,25 +153,80 @@ func _ready() -> void:
 		call_deferred("_preview")
 	elif not autoplay:
 		phase = "menu"
+	flow_enabled = DisplayServer.get_name() != "headless" and not autoplay and preview_mode.is_empty() and sim_games == 0
+	if flow_enabled:
+		ArenaTextures.warm()
+	if DisplayServer.get_name() != "headless":
+		_load_preferences()
+		match_music = MatchMusic.new()
+		add_child(match_music)
+		battle_audio = BattleAudio.new()
+		add_child(battle_audio)
 
 func _is_fullscreen() -> bool:
 	return get_window().mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
 
 func _toggle_fullscreen() -> void:
+	_set_fullscreen(not _is_fullscreen())
+
+func _set_fullscreen(enabled: bool) -> void:
+	if enabled == _is_fullscreen():
+		_save_preferences(enabled)
+		return
 	var window := get_window()
-	if _is_fullscreen():
-		window.mode = windowed_mode
-	else:
+	if enabled:
 		windowed_mode = window.mode
 		window.mode = Window.MODE_FULLSCREEN
+	else:
+		window.mode = windowed_mode
 	hover = Vector2i(-1, -1)
 	queue_redraw()
+	_save_preferences(enabled)
+
+func _load_preferences() -> void:
+	var preferences := ConfigFile.new()
+	if preferences.load(PREFERENCES_PATH) != OK:
+		return
+	for channel: String in VOLUME_BUSES:
+		_set_volume(channel, int(preferences.get_value("audio", channel + "_percent", 100)))
+	if bool(preferences.get_value("display", "fullscreen", _is_fullscreen())) != _is_fullscreen():
+		get_window().mode = Window.MODE_FULLSCREEN if preferences.get_value("display", "fullscreen", false) else Window.MODE_WINDOWED
+
+func _save_preferences(fullscreen: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var preferences := ConfigFile.new()
+	preferences.set_value("display", "fullscreen", fullscreen)
+	for channel: String in VOLUME_BUSES:
+		preferences.set_value("audio", channel + "_percent", volume_levels[channel])
+	var result := preferences.save(PREFERENCES_PATH)
+	if result != OK:
+		push_warning("Preferences could not be saved: " + error_string(result))
+
+func _set_volume(channel: String, percent: int) -> void:
+	var value := clampi(percent, 0, 100)
+	volume_levels[channel] = value
+	var bus := AudioServer.get_bus_index(VOLUME_BUSES[channel])
+	AudioServer.set_bus_volume_db(bus, linear_to_db(maxi(1, value) / 100.0))
+	AudioServer.set_bus_mute(bus, value == 0)
+	queue_redraw()
+
+func _update_volume_at(point: Vector2) -> void:
+	var track := View.volume_track(volume_channel)
+	_set_volume(volume_channel, roundi(100.0 * clampf((point.x - track.position.x) / track.size.x, 0.0, 1.0)))
 
 # ---------------------------------------------------------------- 状态
 
 func new_game() -> void:
 	motion.clear()
+	audible_evaders.clear()
+	status_bursts.clear()
+	if battle_audio != null:
+		battle_audio.stop_all()
 	auto_mode = false
+	match_mode = ""
+	ai_level = "standard"
+	confirm_stationary = false
 	assembly_flash.clear()
 	last_assembly_state.clear()
 	lesson = ""
@@ -188,6 +269,7 @@ func new_game() -> void:
 	qte = {}
 	over_msg = ""
 	winner = ""
+	result_elapsed = -1.0
 	damage_dealt = {"ally": 0, "enemy": 0}
 	tracers = []
 	_log("联盟赛 2027 · %d 回合 · 控制度 %d : %d" % [Board.MAX_ROUND, ctl_ally, ctl_enemy])
@@ -220,6 +302,7 @@ func snapshot() -> Dictionary:
 		"log_open": log_open, "log_page": log_page,
 		"phase": phase, "board_area": _board_area(), "guide_time": Time.get_ticks_msec() / 1000.0, "round_no": round_no, "ctl_ally": ctl_ally, "ctl_enemy": ctl_enemy,
 		"fullscreen": _is_fullscreen(),
+		"volume_levels": volume_levels, "volume_channel": volume_channel,
 		"gold": gold, "enemy_gold": enemy_gold if auto_mode else null, "selected": selected, "aiming": aiming, "reach": reach, "hover": hover,
 		"attack_preview": attack_preview,
 		"board_drag": board_drag, "grid_focus": grid_focus,
@@ -231,10 +314,14 @@ func snapshot() -> Dictionary:
 		"prep_unit": prep_unit, "prep_route_edit": prep_route_edit, "prep_side": prep_side,
 		"prep_build": _prep_build() if phase == "spec" else {},
 		"sentry_ai": sentry_ai, "qte": qte, "toast": toast, "toast_t": toast_t, "toast_is_error": toast_is_error,
-		"over_msg": over_msg, "tracers": shown_tracers, "piece_fx": BattleEffects.unit_poses(shown_tracers), "damage_dealt": damage_dealt,
+		"over_msg": over_msg, "winner": winner, "result_elapsed": result_elapsed,
+		"tracers": shown_tracers, "piece_fx": BattleEffects.unit_poses(shown_tracers), "damage_dealt": damage_dealt,
 		"fog": fog, "visible": visible, "motion": motion, "assembly_flash": assembly_flash,
+		"status_bursts": status_bursts,
 		"enemy_remaining": Units.alive_of(units, "enemy").size(),
-		"auto_mode": auto_mode, "move_paths": move_paths, "round_paths": round_paths, "move_stops": move_stops,
+		"auto_mode": auto_mode, "match_mode": match_mode, "ai_level": ai_level,
+		"unplanned_units": _unplanned_units(visible), "confirm_stationary": confirm_stationary,
+		"move_paths": move_paths, "round_paths": round_paths, "move_stops": move_stops,
 		"lesson": lesson, "drafts": drafts, "lesson_volley_playing": _lesson_volley_playing(),
 		"lesson_result": lesson_result, "previous_result": previous_result,
 		"lesson_ready": _lesson_ready(),
@@ -275,7 +362,7 @@ func _start_lesson(id: String, stage: int = 0) -> void:
 		"economy":
 			gold = 30
 			phase = "buy"
-		"combat":
+		"combat", "reactor":
 			phase = "interact"
 		"roles":
 			sentry_spec = "dogleg"
@@ -293,6 +380,12 @@ func _lesson_ready() -> bool:
 			return units[0]["ammo"] >= Catalog.STATS["infantry"]["ammo"] + Economy.pack_size("small") and gold >= 2
 		"final_battle":
 			return true
+		"reactor":
+			var order: Dictionary = drafts.get(0, {})
+			if assessment_stage == 0:
+				var count: int = order.get("count", 0)
+				return count > 0 and count == Combat.shot_capacity(units[0], st)
+			return order.get("evade", false)
 		"capture":
 			if phase == "interact":
 				var order: Dictionary = drafts.get(0, {})
@@ -340,7 +433,7 @@ func _edit_draft(action: String) -> void:
 		"lesson_cancel":
 			drafts.erase(selected)
 		"lesson_evade":
-			if lesson not in ["", "combat", "final_battle"] or Tutorial.is_blind_lesson(lesson, assessment_stage):
+			if lesson not in ["", "combat", "reactor", "final_battle"] or Tutorial.is_blind_lesson(lesson, assessment_stage):
 				return
 			var order: Dictionary = drafts.get(selected, {})
 			if order.get("evade", false):
@@ -359,6 +452,20 @@ func _resolve_lesson() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = Tutorial.COMBAT_SEED
+	if lesson == "reactor":
+		var spent_power: int = units[0]["power"]
+		_apply_resolve(rng)
+		drafts.clear()
+		_apply_round_rules(units, {"round": round_no, "settings": st})
+		round_no += 1
+		for unit in units:
+			unit["declared"] = "none"
+		if assessment_stage == 0:
+			assessment_stage = 1
+		else:
+			lesson_result = "功率 %d → %d → %d" % [spent_power + int(st["evadeCost"]), spent_power, units[0]["power"]]
+			_finish_lesson()
+		return
 	if lesson == "capture":
 		_apply_resolve(rng)
 		_settle_capture_lesson()
@@ -452,8 +559,7 @@ func _prep_build() -> Dictionary:
 	return enemy_build if prep_side == "enemy" else _ally_build()
 
 func _random_enemy_build() -> void:
-	var terrain := ["tunnel", "dogleg"]
-	enemy_build = {"spec": terrain.pick_random(), "sentry_spec": terrain.pick_random(),
+	enemy_build = {"spec": Catalog.INFANTRY_SPECS.pick_random(), "sentry_spec": Catalog.SENTRY_SPECS.pick_random(),
 		"infantry_chassis": Catalog.INFANTRY_CHASSIS.keys().pick_random(),
 		"infantry_launcher": Catalog.INFANTRY_LAUNCHER.keys().pick_random()}
 
@@ -469,9 +575,12 @@ func _apply_spec(s: String, random_enemy: bool = false) -> void:
 	_begin_procurement()
 
 func _pick_spec(value: String) -> void:
-	if phase != "spec":
+	if phase != "spec" or prep_unit not in ["infantry", "sentry"]:
 		return
-	if prep_side == "enemy" and prep_unit in ["infantry", "sentry"]:
+	var options := Catalog.INFANTRY_SPECS if prep_unit == "infantry" else Catalog.SENTRY_SPECS
+	if value not in options:
+		return
+	if prep_side == "enemy":
 		enemy_build["spec" if prep_unit == "infantry" else "sentry_spec"] = value
 	elif prep_unit == "infantry":
 		spec = value
@@ -599,19 +708,20 @@ func _select(i: int) -> void:
 		return
 	selected = i
 	grid_focus = true
-	reach = _move_reach(u) if phase == "move" else {}
+	reach = _move_reach(u, i) if phase == "move" else {}
 	queue_redraw()
 
-func _move_reach(u: Dictionary) -> Dictionary:
+func _move_reach(u: Dictionary, index: int, visible: Dictionary = {}) -> Dictionary:
 	if u["type"] == "sentry":
 		return {}
-	var path: Array = move_paths.get(selected, [])
+	var path: Array = move_paths.get(index, [])
 	if path.size() >= Movement.budget_left(u, st):
 		return {}
 	var origin: Vector2i = u["cell"] if path.is_empty() else path.back()
 	var known := units
 	if not auto_mode and _uses_battle_vision():
-		var visible := Vision.visible_cells(units, "ally")
+		if visible.is_empty():
+			visible = Vision.visible_cells(units, "ally")
 		known = units.filter(func(unit: Dictionary) -> bool:
 			return unit["side"] == "ally" or visible.has(unit["cell"]))
 	var next := {}
@@ -643,6 +753,16 @@ func _move_reach(u: Dictionary) -> Dictionary:
 func _route_position(unit: Dictionary, path: Array, step: int) -> Vector2i:
 	return unit["cell"] if path.is_empty() or step < 0 else path[mini(step, path.size() - 1)]
 
+func _unplanned_units(visible: Dictionary = {}) -> Array[int]:
+	var waiting: Array[int] = []
+	if phase != "move" or match_mode != "field":
+		return waiting
+	for i in units.size():
+		var unit: Dictionary = units[i]
+		if unit["alive"] and unit["side"] == "ally" and unit["type"] != "sentry" and not move_paths.has(i) and not _move_reach(unit, i, visible).is_empty():
+			waiting.append(i)
+	return waiting
+
 # ---------------------------------------------------------------- 移动阶段
 
 func _plan_move(to: Vector2i) -> void:
@@ -652,7 +772,8 @@ func _plan_move(to: Vector2i) -> void:
 	var path: Array = move_paths.get(selected, [])
 	path.append(to)
 	move_paths[selected] = path
-	reach = _move_reach(u)
+	confirm_stationary = false
+	reach = _move_reach(u, selected)
 	queue_redraw()
 
 func _undo_move() -> void:
@@ -660,6 +781,7 @@ func _undo_move() -> void:
 	if phase != "move" or path.is_empty():
 		return
 	path.pop_back()
+	confirm_stationary = false
 	if path.is_empty():
 		move_paths.erase(selected)
 	_select(selected)
@@ -668,6 +790,7 @@ func _start_move_phase() -> void:
 	if lesson != "final_battle":
 		enemy_gold = AI.buy(units, "enemy", enemy_gold, st)
 	drafts.clear()
+	confirm_stationary = false
 	move_paths.clear()
 	move_stops.clear()
 	phase = "move"
@@ -677,13 +800,14 @@ func _start_move_phase() -> void:
 		u["moves_used"] = 0
 		u["declared"] = "none"
 	_select(Units.first_alive(units, "ally"))
-	grid_focus = not lesson.is_empty()
-	if lesson != "movement":
+	grid_focus = not lesson.is_empty() or match_mode == "field"
+	if lesson != "movement" and match_mode != "field":
 		_toast("按住机器人沿相邻格画线，再确认移动")
 
 func _confirm_routes(use_ai: bool = false) -> void:
 	if phase != "move" or (lesson in ["movement", "capture"] and not _lesson_ready()):
 		return
+	confirm_stationary = false
 	var paths := {}
 	var fog := _uses_battle_vision() and not auto_mode
 	var before := {}
@@ -696,12 +820,12 @@ func _confirm_routes(use_ai: bool = false) -> void:
 		rng = RandomNumberGenerator.new()
 		rng.seed = Tutorial.MOVE_PRACTICE_SEED
 	if use_ai and move_paths.is_empty() and sentry_ai:
-		for line in AI.move_side(units, "ally", st, 3, "", on_step):
+		for line in AI.move_side(units, "ally", st, 4, "", on_step):
 			_log(line)
 	else:
 		if use_ai and move_paths.is_empty():
 			for unit_type in ["infantry", "heavy"]:
-				for line in AI.move_side(units, "ally", st, 3, unit_type, on_step):
+				for line in AI.move_side(units, "ally", st, 4, unit_type, on_step):
 					_log(line)
 			_move_sentry(on_step)
 		else:
@@ -869,20 +993,20 @@ func _stop_route(index: int, reason: String) -> void:
 	move_stops.append(line)
 	_log(line)
 
-func _lock_qte() -> void:
-	if phase != "terrain" or qte.is_empty():
-		return
-	var u: Dictionary = qte["unit"]
-	var success := Qte.hit(float(qte["pos"]), float(qte["width"]))
-	if not success:
-		qte["pos"] = 0.0
-		qte["dir"] = 1.0
-		_toast("装配失败。等游标进入绿区，再锁定一次。")
-		return
-	u["no_fire"] = false
-	qte = {}
-	_toast("装配成功，发射单元已解锁。")
-	phase = "interact"
+func _finish_calibration(success: bool) -> void:
+	var unit: Dictionary = qte["unit"]
+	if qte["match"]:
+		success = success and Units.assemble(unit)
+		if success:
+			_log("%s 完成装配，下回合可发射激活弹" % unit["name"])
+		else:
+			unit["assembly_failed"] = true
+			_log("%s 装配失败，下回合可重试" % unit["name"])
+	elif success:
+		unit["no_fire"] = false
+	qte["result"] = "success" if success else "failed"
+	qte["remaining"] = Qte.SUCCESS_HOLD if success else Qte.FAILURE_HOLD
+	queue_redraw()
 
 # ---------------------------------------------------------------- 敌方与结算
 
@@ -891,12 +1015,19 @@ func _enemy_phase(on_step: Callable = Callable()) -> void:
 	if lesson == "final_battle":
 		_training_enemy_turn(on_step)
 	else:
-		for line in AI.move_side(units, "enemy", st, 3, "", on_step):
+		var level := ai_level if match_mode == "field" else ""
+		for line in AI.move_side(units, "enemy", st, 4, "", on_step, level):
 			_log(line, true)
-		for line in AI.declare_side(units, "enemy", st):
+		for line in AI.declare_side(units, "enemy", st, "", -1, level):
 			_log(line, true)
 	phase = "interact"
-	if lesson.is_empty():
+	if match_mode == "field":
+		_select(-1)
+		for i in units.size():
+			if units[i]["alive"] and units[i]["side"] == "ally" and units[i]["type"] != "sentry":
+				_select(i)
+				break
+	elif lesson.is_empty():
 		_select(-1)
 	else:
 		_select_first_ally()
@@ -995,7 +1126,7 @@ func _apply_resolve(rng: RandomNumberGenerator = null) -> void:
 	_check_over()
 
 func _check_over() -> void:
-	var r := Victory.check(ctl_ally, ctl_enemy)
+	var r := Victory.check(ctl_ally, ctl_enemy, damage_dealt["ally"], damage_dealt["enemy"])
 	if r["over"]:
 		phase = "over"
 		over_msg = r["msg"]
@@ -1005,6 +1136,27 @@ func _check_over() -> void:
 	queue_redraw()
 
 # ---------------------------------------------------------------- 回合
+
+func _apply_round_rules(active: Array, context: Dictionary) -> Array:
+	var fog := _uses_battle_vision() and not auto_mode
+	var visible_before := Vision.visible_cells(units, "ally") if fog else {}
+	var before := {}
+	for unit: Dictionary in active:
+		if not fog or unit["side"] == "ally" or visible_before.has(unit["cell"]):
+			before[unit["id"]] = {"alive": unit["alive"], "hp": unit["hp"], "weak": unit["weak"]}
+	var lines := RoundRules.apply(active, context)
+	var visible_after := Vision.visible_cells(units, "ally") if fog else {}
+	for unit: Dictionary in active:
+		var prior: Dictionary = before.get(unit["id"], {})
+		if prior.is_empty() or not unit["alive"]:
+			continue
+		if fog and unit["side"] == "enemy" and not visible_after.has(unit["cell"]):
+			continue
+		if not prior["alive"]:
+			status_bursts[unit["id"]] = {"kind": "revive", "time": 0.0, "cell": unit["cell"]}
+		elif unit["hp"] > prior["hp"] or (prior["weak"] and not unit["weak"]):
+			status_bursts[unit["id"]] = {"kind": "repair", "time": 0.0, "cell": unit["cell"]}
+	return lines
 
 func _round_end() -> void:
 	if phase == "over":
@@ -1017,7 +1169,7 @@ func _round_end() -> void:
 	if phase == "over":
 		return
 	var private_lines := []
-	for line in RoundRules.apply(units, {"round": round_no, "settings": st, "private_lines": private_lines}):
+	for line in _apply_round_rules(units, {"round": round_no, "settings": st, "private_lines": private_lines}):
 		_log(line, line in private_lines)
 	if round_no >= Board.MAX_ROUND:
 		_finish_by_score()
@@ -1055,7 +1207,7 @@ func _finish_training_round() -> void:
 		_finish_lesson(remaining == 0)
 		return
 	var active := units.filter(func(unit: Dictionary) -> bool: return unit["side"] == "ally" or unit["alive"])
-	for line in RoundRules.apply(active, {"round": round_no, "settings": st}):
+	for line in _apply_round_rules(active, {"round": round_no, "settings": st}):
 		_log(line)
 	round_no += 1
 	gold += int(st["goldRate"])
@@ -1117,10 +1269,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_fullscreen()
 		get_viewport().set_input_as_handled()
 		return
+	if flow_enabled:
+		_update_flow(0.0)
+		if flow.waiting:
+			return
 	if motion.is_playing() or _lesson_volley_playing() or (busy and phase in ["resolve", "over"]):
 		return
 	if not board_drag.is_empty() and event.is_action_pressed("ui_cancel"):
 		_finish_board_drag(true)
+		return
+	if phase == "terrain":
+		_calibration_input(event)
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -1132,6 +1291,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_move_pointer(event.position, event.index)
 		return
 	if event.is_action_pressed("ui_cancel"):
+		if phase == "settings":
+			_on_button("close_settings")
+			return
 		if log_open:
 			_on_button("toggle_log")
 			return
@@ -1148,7 +1310,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			queue_redraw()
 			return
 	if event is InputEventMouseMotion:
-		if board_drag.get("pointer") == -1 and not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		if phase == "settings" and volume_pointer == -1 and not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			_release_pointer(event.position, -1, true)
+		elif board_drag.get("pointer") == -1 and not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 			_finish_board_drag(true)
 		else:
 			_move_pointer(event.position, -1)
@@ -1166,11 +1330,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_release_pointer(event.position, -1)
 		return
+	if phase == "settings" and volume_pointer == NO_VOLUME_POINTER and event is InputEventKey and event.pressed:
+		if event.keycode in [KEY_LEFT, KEY_RIGHT]:
+			_set_volume(volume_channel, volume_levels[volume_channel] + (5 if event.keycode == KEY_RIGHT else -5))
+			_save_preferences(_is_fullscreen())
+			return
+		if event.keycode == KEY_TAB and not event.echo:
+			var channels := View.VOLUME_LABELS.keys()
+			var next := channels.find(volume_channel) + (-1 if event.shift_pressed else 1)
+			volume_channel = channels[posmod(next, channels.size())]
+			queue_redraw()
+			return
 	if event.is_action_pressed("ui_accept"):
-		if phase == "terrain" and not qte.get("demo", false):
-			_lock_qte()
-		elif phase == "over":
-			new_game()
+		if event.is_echo() or (match_mode == "showcase" and phase != "over"):
+			return
+		if phase == "over":
+			if not log_open and result_elapsed >= MatchResult.ACTIONS_AT:
+				_restart_match()
 		elif not log_open and not aiming and board_drag.is_empty():
 			if phase == "interact" and not attack_preview.is_empty():
 				_edit_attack_preview("attack_confirm")
@@ -1180,15 +1356,47 @@ func _unhandled_input(event: InputEvent) -> void:
 					"move": _on_button("end_move")
 					"interact": _on_button("resolve" if lesson.is_empty() else "lesson_confirm")
 
+func _calibration_input(event: InputEvent) -> void:
+	if qte.is_empty() or qte.has("result"):
+		return
+	if event.is_action_pressed("ui_cancel"):
+		_on_button("cancel_assembly")
+		return
+	if not qte["demo"] and (event.is_action_pressed("ui_accept") or event.is_action_released("ui_accept")):
+		if not event.is_echo():
+			qte["key_held"] = event.is_pressed()
+			if event.is_pressed():
+				qte["started"] = true
+	elif event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		var pointer: int = event.index if event is InputEventScreenTouch else -1
+		if not event.is_pressed():
+			if qte.get("pointer") == pointer:
+				qte.erase("pointer")
+		elif View.CALIBRATION_CANCEL.has_point(event.position):
+			_on_button("cancel_assembly")
+		elif not qte["demo"] and not qte.has("pointer") and View.CALIBRATION_HOLD.has_point(event.position):
+			qte["pointer"] = pointer
+			qte["started"] = true
+
 func _press_pointer(point: Vector2, pointer: int) -> void:
+	if phase == "settings":
+		for channel: String in View.VOLUME_LABELS:
+			if View.volume_track(channel).grow(14.0).has_point(point):
+				if volume_pointer == NO_VOLUME_POINTER:
+					volume_channel = channel
+					volume_pointer = pointer
+					_update_volume_at(point)
+				return
 	if not board_drag.is_empty():
 		return
 	for button in View.buttons(snapshot()):
 		if View.button_contains(button, point):
 			if button["enabled"]:
 				_on_button(button["id"])
+				if battle_audio != null:
+					battle_audio.play(BattleAudio.Cue.BUTTON)
 			return
-	if log_open:
+	if log_open or phase == "over" or match_mode == "showcase":
 		return
 	var cell := View.cell_at(point, _board_area(), prep_route_edit)
 	if phase == "deploy":
@@ -1217,8 +1425,11 @@ func _start_deploy_drag(index: int, cell: Vector2i, point: Vector2, pointer: int
 
 func _start_board_drag(cell: Vector2i, point: Vector2, pointer: int) -> void:
 	var unit_index := Units.index_at(units, cell)
-	if phase == "move" and unit_index != -1 and units[unit_index]["side"] == "ally":
+	if phase == "move" and unit_index != -1 and units[unit_index]["side"] == "ally" and units[unit_index]["alive"]:
 		_select(unit_index)
+	elif phase == "move" and match_mode == "field" and reach.has(cell):
+		_plan_move(cell)
+		return
 	if selected == -1 or (phase == "move" and units[selected]["type"] == "sentry"):
 		return
 	var path: Array = sentry_path if phase == "sentry_setup" else move_paths.get(selected, [])
@@ -1231,6 +1442,10 @@ func _start_board_drag(cell: Vector2i, point: Vector2, pointer: int) -> void:
 	}
 
 func _move_pointer(point: Vector2, pointer: int) -> void:
+	if phase == "settings":
+		if volume_pointer == pointer:
+			_update_volume_at(point)
+		return
 	if not board_drag.is_empty() and board_drag["pointer"] != pointer:
 		return
 	var area := _board_area()
@@ -1258,7 +1473,7 @@ func _extend_drawn_route(cell: Vector2i) -> void:
 			_refresh_sentry_setup()
 		else:
 			move_paths.erase(selected)
-			reach = _move_reach(units[selected])
+			reach = _move_reach(units[selected], selected)
 	var path: Array = sentry_path if sentry else move_paths.get(selected, [])
 	if not path.is_empty() and cell == (origin if path.size() == 1 else path[-2]):
 		if sentry:
@@ -1278,6 +1493,12 @@ func _extend_drawn_route(cell: Vector2i) -> void:
 			_restore_drag_route(sentry)
 
 func _release_pointer(point: Vector2, pointer: int, canceled := false) -> void:
+	if phase == "settings" and volume_pointer == pointer:
+		if not canceled:
+			_update_volume_at(point)
+		volume_pointer = NO_VOLUME_POINTER
+		_save_preferences(_is_fullscreen())
+		return
 	if board_drag.is_empty() or board_drag["pointer"] != pointer:
 		return
 	if not canceled:
@@ -1308,11 +1529,17 @@ func _restore_drag_route(sentry: bool) -> void:
 		move_paths.erase(selected)
 	else:
 		move_paths[selected] = path.duplicate()
-	reach = _move_reach(units[selected])
+	reach = _move_reach(units[selected], selected)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_finish_board_drag(true)
+		if phase == "terrain" and not qte.is_empty():
+			qte.erase("pointer")
+			qte.erase("key_held")
+			qte["suspended"] = true
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and phase == "terrain":
+		qte.erase("suspended")
 
 func _on_board_click(c: Vector2i) -> void:
 	if not Board.in_board(c):
@@ -1341,7 +1568,7 @@ func _on_board_click(c: Vector2i) -> void:
 			_select(-1)
 
 func _plan_grid_attack(cell: Vector2i) -> void:
-	if phase != "interact" or not _board_area().has_point(cell):
+	if phase != "interact" or match_mode == "showcase" or not _board_area().has_point(cell):
 		return
 	var shooter := _selected_unit()
 	if shooter.is_empty():
@@ -1355,6 +1582,8 @@ func _plan_grid_attack(cell: Vector2i) -> void:
 		prescribed = Tutorial.BLIND_CASES[assessment_stage - Tutorial.BLIND_FIRST_STAGE]
 	elif lesson == "heavy":
 		prescribed = Tutorial.HEAVY_TARGET
+	elif lesson == "reactor":
+		prescribed = Tutorial.REACTOR_TARGET
 	elif lesson == "capture":
 		prescribed = Tutorial.CAPTURE_ENEMY_TILE
 	if not prescribed.is_empty() and cell != Board.cell(prescribed):
@@ -1397,6 +1626,22 @@ func _selected_unit() -> Dictionary:
 		return {}
 	return units[selected]
 
+func _start_showcase() -> void:
+	new_game()
+	match_mode = "showcase"
+	auto_t = 0.0
+
+func _start_field(level: String) -> void:
+	new_game()
+	match_mode = "field"
+	ai_level = level
+
+func _restart_match() -> void:
+	match match_mode:
+		"field": _start_field(ai_level)
+		"showcase": _start_showcase()
+		_: new_game()
+
 func _on_button(id: String) -> void:
 	if phase == "tutorial_menu" and Tutorial.LESSONS.has(id):
 		if Tutorial.LESSONS.keys().find(id) <= unlocked_lesson:
@@ -1405,6 +1650,15 @@ func _on_button(id: String) -> void:
 	match id:
 		"toggle_fullscreen":
 			_toggle_fullscreen()
+		"settings":
+			phase = "settings"
+		"close_settings":
+			if volume_pointer != NO_VOLUME_POINTER:
+				volume_pointer = NO_VOLUME_POINTER
+				_save_preferences(_is_fullscreen())
+			phase = "menu"
+		"setting_windowed", "setting_fullscreen":
+			_set_fullscreen(id == "setting_fullscreen")
 		"prep_infantry", "prep_sentry", "prep_heavy", "prep_overview":
 			if phase == "spec":
 				prep_unit = "" if id == "prep_overview" else id.trim_prefix("prep_")
@@ -1430,14 +1684,27 @@ func _on_button(id: String) -> void:
 				var build := _prep_build()
 				if build["spec"].is_empty() or build["sentry_spec"].is_empty():
 					return
-				if prep_side == "ally":
+				if match_mode == "field":
+					_random_enemy_build()
+					_assign_specs()
+					_begin_deployment()
+				elif prep_side == "ally":
 					prep_side = "enemy"
 					prep_unit = ""
 				else:
 					_assign_specs()
-					_begin_deployment()
-		"standard_game":
-			new_game()
+					if match_mode == "showcase":
+						auto_mode = true
+						_begin_procurement()
+					else:
+						_begin_deployment()
+		"field_menu":
+			phase = "difficulty"
+		"field_rookie", "field_standard", "field_veteran":
+			if phase == "difficulty":
+				_start_field(id.trim_prefix("field_"))
+		"ai_showcase":
+			_start_showcase()
 		"main_menu":
 			new_game()
 			auto_mode = false
@@ -1447,7 +1714,7 @@ func _on_button(id: String) -> void:
 			auto_mode = false
 			phase = "tutorial_menu"
 		"lesson_retry":
-			_start_lesson(lesson, assessment_stage)
+			_start_lesson(lesson, 0 if lesson == "reactor" else assessment_stage)
 		"lesson_intro_next":
 			unlocked_lesson = maxi(unlocked_lesson, 1)
 			_start_lesson("movement")
@@ -1455,8 +1722,7 @@ func _on_button(id: String) -> void:
 			if lesson == "heavy" and phase == "move" and _lesson_ready():
 				phase = "terrain"
 				reach.clear()
-				qte = {"unit": units[0], "pos": 0.0, "dir": 1.0, "width": Tutorial.ASSEMBLY_WIDTH,
-					"tile": "assembly", "demo": id == "lesson_assemble_demo" and assessment_stage == 0}
+				qte = Qte.begin(units[0], false, id == "lesson_assemble_demo" and assessment_stage == 0)
 		"lesson_full_power":
 			if phase == "lesson_done" and lesson == "movement":
 				_start_lesson("movement", 1)
@@ -1479,10 +1745,8 @@ func _on_button(id: String) -> void:
 			_resolve_lesson()
 		"lesson_cancel", "lesson_evade":
 			_edit_draft(id)
-		"spec_tunnel":
-			_pick_spec("tunnel")
-		"spec_dogleg":
-			_pick_spec("dogleg")
+		"spec_tunnel", "spec_dogleg", "spec_balance":
+			_pick_spec(id.trim_prefix("spec_"))
 		"chassis_health", "chassis_power":
 			if phase == "spec" and prep_unit == "infantry":
 				var choice := id.trim_prefix("chassis_")
@@ -1516,20 +1780,32 @@ func _on_button(id: String) -> void:
 		"assemble_heavy":
 			if phase == "interact" and lesson.is_empty() and not busy and not drafts.has(selected):
 				var unit := _selected_unit()
-				if not unit.is_empty() and unit["side"] == "ally" and Units.assemble(unit):
-					_log("%s 完成装配，下回合可发射激活弹" % unit["name"])
-					_toast("已装配。下一回合实际发射第一发后激活。")
+				if not unit.is_empty() and unit["side"] == "ally" and Units.can_assemble(unit):
+					aiming = false
+					attack_preview.clear()
+					qte = Qte.begin(unit, true, false, ai_level)
+					phase = "terrain"
+					queue_redraw()
+		"cancel_assembly":
+			if phase == "terrain" and not qte.is_empty() and not qte.has("result"):
+				if qte["match"] and qte["started"]:
+					_finish_calibration(false)
+				else:
+					phase = "interact" if qte["match"] else "move"
+					qte.clear()
+					queue_redraw()
 		"end_buy":
 			if phase == "buy" and lesson in ["", "final_battle"]:
 				_start_move_phase()
 		"end_move":
-			_confirm_routes()
+			if not confirm_stationary and not _unplanned_units().is_empty():
+				confirm_stationary = true
+			else:
+				_confirm_routes()
 		"undo_move":
 			_undo_move()
 		"resolve":
 			_confirm_standard_orders()
-		"lock":
-			_lock_qte()
 		"toggle_log":
 			log_open = not log_open
 			log_page = 0
@@ -1538,22 +1814,86 @@ func _on_button(id: String) -> void:
 			var last := View.log_page_count(snapshot()) - 1
 			log_page = clampi(mini(log_page, last) + (1 if id == "log_older" else -1), 0, last)
 			queue_redraw()
-		"auto":
-			auto_mode = not auto_mode
-			aiming = false
-			attack_preview.clear()
-			if phase == "move" and selected != -1:
-				_select(selected)
-			_toast("自动托管：%s" % ("开" if auto_mode else "关"))
 		"restart":
-			new_game()
+			_restart_match()
 
 # ---------------------------------------------------------------- 自动托管
 
+func _advance_tracers(delta: float) -> void:
+	if not motion.is_playing():
+		var fire := false
+		var hit := false
+		var destroyed := false
+		for trace: Dictionary in tracers:
+			var before: float = trace["t"]
+			var after := before + delta / BattleEffects.FLIGHT
+			trace["t"] = after
+			if battle_audio == null:
+				continue
+			if before <= 0.0 and after > 0.0 and not trace.get("impact_only", false):
+				fire = true
+			if before < 1.0 and after >= 1.0 and trace.get("hit", false):
+				if trace.get("destroyed", false):
+					destroyed = true
+				else:
+					hit = true
+		if fire:
+			battle_audio.play(BattleAudio.Cue.FIRE)
+		if hit:
+			battle_audio.play(BattleAudio.Cue.HIT)
+		if destroyed:
+			battle_audio.play(BattleAudio.Cue.DESTROYED)
+	for i in range(tracers.size() - 1, -1, -1):
+		if float(tracers[i]["t"]) >= 1.0 + BattleEffects.hold(tracers[i]) / BattleEffects.FLIGHT:
+			tracers.remove_at(i)
+
+func _update_evade_audio() -> void:
+	if phase not in ["interact", "resolve"]:
+		audible_evaders.clear()
+		return
+	var current := {}
+	var area := _board_area()
+	var fog := _uses_battle_vision() and not auto_mode
+	var visible := {}
+	var play_cue := false
+	for i in units.size():
+		var unit: Dictionary = units[i]
+		if not unit["alive"] or not (unit["evading"] or drafts.get(i, {}).get("evade", false)):
+			continue
+		var id: String = unit["id"]
+		if audible_evaders.has(id):
+			current[id] = true
+			continue
+		if not area.has_point(unit["cell"]):
+			continue
+		if fog and unit["side"] == "enemy":
+			if visible.is_empty():
+				visible = Vision.visible_cells(units, "ally")
+			if not visible.has(unit["cell"]):
+				continue
+		current[id] = true
+		play_cue = true
+	audible_evaders = current
+	if play_cue:
+		battle_audio.play(BattleAudio.Cue.EVADE)
+
 func _process(delta: float) -> void:
 	frames += 1
+	for id in status_bursts.keys():
+		var event: Dictionary = status_bursts[id]
+		event["time"] += delta
+		if event["time"] >= StatusFx.BURST_TIME:
+			status_bursts.erase(id)
 	RobotTextures.poll()
+	if flow_enabled:
+		ArenaTextures.poll()
+		_update_flow(delta)
+	var previous_motion_time := motion.elapsed
 	motion.elapsed = minf(motion.elapsed + delta, motion.duration)
+	if battle_audio != null:
+		if ceili(motion.elapsed / BattleMotion.STEP_TIME) > ceili(previous_motion_time / BattleMotion.STEP_TIME):
+			battle_audio.play(BattleAudio.Cue.MOVE)
+		_update_evade_audio()
 	if not assembly_flash.is_empty():
 		assembly_flash["time"] += delta
 		if assembly_flash["time"] >= 0.48:
@@ -1561,39 +1901,31 @@ func _process(delta: float) -> void:
 	for unit: Dictionary in units:
 		if unit["type"] != "heavy" or unit["side"] != "ally":
 			continue
-		var state := ArenaArt.assembly_state(unit)
+		var state := RobotPresentation.assembly_state(unit)
 		var id: String = unit["id"]
 		if last_assembly_state.get(id, state) != state and unit["alive"]:
 			assembly_flash = {"id": id, "time": 0.0}
 		last_assembly_state[id] = state
 	if toast_t > 0.0:
 		toast_t -= delta
-	if not motion.is_playing():
-		for tr in tracers:
-			tr["t"] = float(tr["t"]) + delta / BattleEffects.FLIGHT
-	for i in range(tracers.size() - 1, -1, -1):
-		if float(tracers[i]["t"]) >= 1.0 + BattleEffects.hold(tracers[i]) / BattleEffects.FLIGHT:
-			tracers.remove_at(i)
-	if phase == "terrain" and not qte.is_empty():
-		var demo: bool = qte.get("demo", false)
-		var speed := 0.36 if demo else 0.9
-		qte["pos"] = float(qte["pos"]) + delta * speed * float(qte["dir"])
-		if demo and qte["pos"] >= 0.5:
-			qte["pos"] = 0.5
-			_lock_qte()
-		elif qte["pos"] >= 1.0:
-			qte["pos"] = 1.0
-			qte["dir"] = -1.0
-		elif qte["pos"] <= 0.0:
-			qte["pos"] = 0.0
-			qte["dir"] = 1.0
-	if auto_mode and not busy and not motion.is_playing() and board_drag.is_empty():
+	_advance_tracers(delta)
+	var match_finished := phase == "over" or (phase == "lesson_done" and lesson == "final_battle")
+	if match_finished and not busy and tracers.is_empty() and not motion.is_playing():
+		if result_elapsed < 0.0 and battle_audio != null:
+			battle_audio.play(BattleAudio.Cue.RESULT)
+		result_elapsed = minf(maxf(0.0, result_elapsed) + delta, MatchResult.DURATION)
+	if phase == "terrain" and not qte.is_empty() and not flow.waiting:
+		_advance_qte(delta)
+	if auto_mode and not log_open and not busy and not motion.is_playing() and board_drag.is_empty() and not flow.waiting:
 		auto_t += delta
 		if auto_t > (0.02 if autoplay else 0.7):
 			auto_t = 0.0
 			_auto_step()
+	if match_music != null:
+		match_music.update_phase(phase, lesson, motion.is_playing() or not tracers.is_empty())
 	queue_redraw()
-	if shot_path != "" and frames >= 8 and (not RobotTextures.is_loading() or frames >= 600):
+	var result_ready := phase != "over" or result_elapsed >= MatchResult.DURATION
+	if shot_path != "" and frames >= 8 and result_ready and (not RobotTextures.is_loading() or frames >= 600):
 		var output := shot_path
 		shot_path = ""
 		await RenderingServer.frame_post_draw
@@ -1602,8 +1934,56 @@ func _process(delta: float) -> void:
 		print("SHOT_SAVED ", output, " ", img.get_size())
 		get_tree().quit()
 
+func _advance_qte(delta: float) -> void:
+	if qte.get("suspended", false):
+		return
+	if qte.has("result"):
+		qte["remaining"] = float(qte["remaining"]) - delta
+		if qte["remaining"] > 0.0:
+			return
+		var success: bool = qte["result"] == "success"
+		if success:
+			assembly_flash = {"id": qte["unit"]["id"], "time": 0.0}
+		phase = "interact" if success or qte["match"] else "move"
+		qte.clear()
+		return
+	var result := Qte.advance(qte, delta, qte.get("key_held", false) or qte.has("pointer"))
+	if not result.is_empty():
+		_finish_calibration(result == "success")
+
 func _exit_tree() -> void:
+	if volume_pointer != NO_VOLUME_POINTER:
+		_save_preferences(_is_fullscreen())
 	RobotTextures.finish()
+
+func _update_flow(delta: float) -> void:
+	var screen := phase
+	var step := phase
+	var loading_label := ""
+	match phase:
+		"menu", "tutorial_menu", "difficulty", "settings":
+			pass
+		"spec":
+			step = "%s/%s" % [prep_side, prep_unit]
+			if flow.screen != screen:
+				RobotTextures.warm("portrait")
+				RobotTextures.warm("battle_0")
+			if RobotTextures.is_warming("portrait") or RobotTextures.is_warming("battle_0"):
+				loading_label = "正在载入参战单位"
+		_:
+			if phase == "sentry_setup" and prep_route_edit:
+				screen = "prep_route"
+			elif phase != "deploy":
+				screen = "battle/%s/%d" % [lesson, assessment_stage]
+			if phase == "enemy":
+				step = flow.step
+			if flow.screen != screen:
+				RobotTextures.warm("battle_0")
+				RobotTextures.warm("portrait")
+				ArenaTextures.warm()
+			if ArenaTextures.loading or RobotTextures.is_warming("battle_0"):
+				loading_label = "正在载入赛场"
+	flow.update(delta, screen, step, loading_label)
 
 func _auto_step() -> void:
 	match phase:
@@ -1616,8 +1996,6 @@ func _auto_step() -> void:
 			_start_move_phase()
 		"move":
 			_confirm_routes(true)
-		"terrain":
-			_lock_qte()
 		"interact":
 			if drafts.is_empty():
 				for line in AI.declare_side(units, "ally", st):
@@ -1721,8 +2099,14 @@ func _preview() -> void:
 	_select(Units.first_alive(units, "ally"))
 	_log("演示模式：已模拟 3 回合")
 	match preview_mode:
-		"over":
-			ctl_enemy = 0
+		"over", "over-loss", "over-draw":
+			if preview_mode != "over":
+				ctl_ally = 0
+			if preview_mode != "over-loss":
+				ctl_enemy = 0
+			if preview_mode == "over-draw":
+				damage_dealt["enemy"] = damage_dealt["ally"]
+			tracers.clear()
 			_check_over()
 			_log("演示模式：对局结束")
 		_:
@@ -1731,6 +2115,19 @@ func _preview() -> void:
 
 # ---------------------------------------------------------------- 绘制
 
+func _ensure_robot_presentations() -> void:
+	while robot_presentations.size() < units.size():
+		var piece: RobotPresentation = RobotScene.instantiate()
+		piece.board_composited = true
+		robot_layer.add_child(piece)
+		robot_presentations.append(piece)
+
 func _draw() -> void:
 	if DisplayServer.get_name() != "headless":
-		View.draw_all(self, snapshot())
+		if flow_enabled:
+			_update_flow(0.0)
+		if not flow_enabled or not flow.waiting:
+			_ensure_robot_presentations()
+			View.draw_all(self, snapshot(), robot_presentations)
+		if flow_enabled:
+			flow.draw(self, get_viewport_rect())

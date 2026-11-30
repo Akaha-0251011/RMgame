@@ -3,9 +3,13 @@ extends RefCounted
 
 const Board := preload("res://scripts/core/board.gd")
 
-static func check(ctl_ally: int, ctl_enemy: int) -> Dictionary:
+static func check(ctl_ally: int, ctl_enemy: int, dmg_ally: int, dmg_enemy: int) -> Dictionary:
 	if ctl_ally <= 0 and ctl_enemy <= 0:
-		return {"over": true, "winner": "draw", "msg": "双方控制度同时归零，平局"}
+		if dmg_ally > dmg_enemy:
+			return {"over": true, "winner": "ally", "msg": "双方控制度同时归零，我方累计伤害领先，胜利"}
+		if dmg_ally < dmg_enemy:
+			return {"over": true, "winner": "enemy", "msg": "双方控制度同时归零，敌方累计伤害领先，胜利"}
+		return {"over": true, "winner": "draw", "msg": "双方控制度同时归零，累计伤害相同，平局"}
 	if ctl_ally <= 0:
 		return {"over": true, "winner": "enemy", "msg": "我方控制度归零，失败"}
 	if ctl_enemy <= 0:

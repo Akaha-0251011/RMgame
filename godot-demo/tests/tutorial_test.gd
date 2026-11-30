@@ -4,6 +4,9 @@ extends SceneTree
 const GameScene := preload("res://main.tscn")
 const View := preload("res://scripts/ui/view.gd")
 const Board := preload("res://scripts/core/board.gd")
+const AI := preload("res://scripts/core/ai.gd")
+const Tutorial := preload("res://scripts/core/tutorial.gd")
+const Qte := preload("res://scripts/core/qte.gd")
 const Combat := preload("res://scripts/core/combat.gd")
 const Capture := preload("res://scripts/core/capture.gd")
 const Movement := preload("res://scripts/core/movement.gd")
@@ -11,6 +14,7 @@ const Settings := preload("res://scripts/core/settings.gd")
 const Vision := preload("res://scripts/core/vision.gd")
 const Units := preload("res://scripts/core/units.gd")
 const RoundRules := preload("res://scripts/core/round_rules.gd")
+const MatchResult := preload("res://scripts/ui/match_result.gd")
 
 var game: Node2D
 var failures := 0
@@ -109,9 +113,41 @@ func _wait_for_resolution() -> void:
 		await process_frame
 	_expect(not game.busy, "The combat resolution must finish")
 
+func _calibration_key(pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_SPACE
+	key.pressed = pressed
+	game._unhandled_input(key)
+
+func _track_calibration() -> void:
+	var previous: float = game.qte["target"]
+	var held := true
+	_calibration_key(held)
+	for i in int(Qte.ATTEMPT_TIME * 60) + 1:
+		if game.qte.has("result"):
+			break
+		var target: float = game.qte["target"]
+		var speed := (target - previous) * 60.0
+		var goal_speed := speed + (target - float(game.qte["center"])) * 5.0
+		var hold_next := float(game.qte["velocity"]) < goal_speed
+		if i > 0 and hold_next != held:
+			held = hold_next
+			_calibration_key(held)
+		previous = target
+		game._advance_qte(1.0 / 60.0)
+	_calibration_key(false)
+
 func _run() -> void:
 	game = GameScene.instantiate()
 	root.add_child(game)
+	_expect(MatchResult.title_for("ally") == "蓝方胜利" and MatchResult.title_for("enemy") == "红方胜利",
+		"The result must name the winning side in its battlefield color")
+	_expect(MatchResult.title_for("draw") == "平局", "A draw must not name a winning side")
+	_expect(MatchResult.reason_for("enemy", "我方控制度归零，失败") == "蓝方控制度归零",
+		"Result reasons must use the same side names as the headline")
+	_match_modes()
+	_ai_levels()
+	_opening_procurement_budget()
 	_sentry_opening_path()
 	await _stage_controls()
 	_standard_routes()
@@ -206,9 +242,24 @@ func _run() -> void:
 	_expect(game.lesson_result == stacked_result and game.units[1]["hp"] < game.units[1]["max_hp"] and game.units[2]["hp"] < game.units[2]["max_hp"] and game.damage_dealt["ally"] < 200,
 		"Stacked exercise must reproduce hits on both targets and misses: " + stacked_result)
 	print("TUTORIAL_BLIND_B4 ", stacked_result)
-	_expect(game.unlocked_lesson == 3, "Completing blind-fire practice must unlock supply")
+	_expect(game.unlocked_lesson == 3, "Completing blind-fire practice must unlock resource practice")
 	_button("lesson_next")
-	_expect(game.lesson == "economy", "Supply must follow combat")
+	_expect(game.lesson == "reactor" and Combat.shot_capacity(game.units[0], game.st) == 3, "Resource lesson must start three shots below the heat cap")
+	_lesson_target(Tutorial.REACTOR_TARGET, 2)
+	_expect(not game._lesson_ready(), "A sub-cap salvo must leave the heat exercise open")
+	_lesson_target(Tutorial.REACTOR_TARGET, 3)
+	_button("lesson_confirm")
+	_expect(game.assessment_stage == 1 and game.units[0]["overheat"] == 1 and Combat.shot_capacity(game.units[0], game.st) == 0, "Filling the heat bar must jam fire for the next round")
+	_button("lesson_retry")
+	_expect(game.assessment_stage == 0 and Combat.shot_capacity(game.units[0], game.st) == 3, "Retry must reset both lesson stages")
+	_lesson_target(Tutorial.REACTOR_TARGET, 3)
+	_button("lesson_confirm")
+	_expect(game.units[0]["power"] == 34, "Power must recover before evade practice")
+	_button("lesson_evade")
+	_button("lesson_confirm")
+	_expect(game.phase == "lesson_done" and game.units[0]["power"] == 13 and Combat.shot_capacity(game.units[0], game.st) > 0, "Evade must spend power, then recover power and reopen fire")
+	_button("lesson_next")
+	_expect(game.lesson == "economy", "Supply must follow heat and power")
 	_only_infantry()
 	game._buy("small")
 	_expect(game.gold == 30 and game.units[0]["ammo"] == 8, "Field purchases must be rejected")
@@ -228,23 +279,31 @@ func _run() -> void:
 	_button("lesson_confirm")
 	_expect(game.units[0]["cell"] == Board.cell("B4") and game.damage_dealt["ally"] > 0 and game.units[0]["ammo"] == 1,
 		"Sentry practice must continue its route and fire automatically")
-	_expect(not game.assessment_passed and game.unlocked_lesson == 5, "Sentry practice must unlock heavy without an assessment")
+	_expect(not game.assessment_passed and game.unlocked_lesson == 6, "Sentry practice must unlock heavy without an assessment")
 	_button("lesson_next")
 	_expect(game.lesson == "heavy" and game.units[0]["no_fire"], "Heavy practice must start unassembled")
 	_cell("B1")
 	_cell("A1")
 	_button("end_move")
 	_button("lesson_assemble")
-	_expect(game.qte["width"] == 20.0, "Assembly window must be 20 percent")
-	game.qte["pos"] = 0.2
-	_button("lock")
-	_expect(game.phase == "terrain" and game.units[0]["no_fire"], "Failed assembly must keep the weapon locked")
-	game.qte["pos"] = 0.5
-	_button("lock")
+	_expect(game.qte["width"] > 0.24, "Practice gives the player a wider control band")
+	var pad := View.CALIBRATION_HOLD.get_center()
+	_mouse_button(pad, true)
+	game._advance_qte(0.2)
+	_mouse_button(Vector2.ZERO, false)
+	_expect(game.qte["started"] and not game.qte.has("pointer"), "Releasing the mouse outside the hold pad must stop pushing")
+	game._advance_qte(Qte.ATTEMPT_TIME)
+	_expect(game.qte.get("result") == "failed" and game.units[0]["no_fire"], "Failure must keep the weapon locked")
+	game._advance_qte(Qte.FAILURE_HOLD)
+	_expect(game.phase == "move", "Practice failure must allow a fresh attempt")
+	_button("lesson_assemble")
+	_track_calibration()
+	_expect(game.qte.get("result") == "success", "Tracking the signal must complete practice")
+	game._advance_qte(Qte.SUCCESS_HOLD)
 	_expect(game.phase == "interact" and not game.units[0]["no_fire"], "Assembly must lead to firing")
 	_lesson_target("A4", 2)
 	_button("lesson_confirm")
-	_expect(not game.assessment_passed and not game.units[1]["alive"] and game.unlocked_lesson == 6,
+	_expect(not game.assessment_passed and not game.units[1]["alive"] and game.unlocked_lesson == 7,
 		"Destroying the target must unlock capture practice")
 	_button("lesson_next")
 	_capture_lesson()
@@ -253,7 +312,7 @@ func _run() -> void:
 	# 结束后可返回主菜单并进入标准对局。
 	_button("tutorial_menu")
 	_button("main_menu")
-	_button("standard_game")
+	game.new_game()
 	_expect(game.phase == "spec" and game.units.size() == 6, "Standard game must still be available")
 	print("TUTORIAL_TEST %s full=%s changed=%s conserve=%s" % ["OK" if failures == 0 else "FAILED", first_target, second_target, conserve])
 	quit(0 if failures == 0 else 1)
@@ -271,7 +330,7 @@ func _only_infantry() -> void:
 		_expect(unit["type"] == "infantry", "A basic lesson must use only infantry")
 
 func _open_standard_orders() -> void:
-	_button("standard_game")
+	game.new_game()
 	_button("prep_infantry")
 	_button("spec_tunnel")
 	_button("prep_sentry")
@@ -296,7 +355,7 @@ func _open_standard_orders() -> void:
 	game.st["baseHit"] = 500.0
 
 func _standard_heavy_activation() -> void:
-	_button("standard_game")
+	game.new_game()
 	_button("prep_infantry")
 	_button("spec_tunnel")
 	_button("prep_sentry")
@@ -330,8 +389,31 @@ func _standard_heavy_activation() -> void:
 	_button("end_move")
 	_cell("A1")
 	_button("assemble_heavy")
+	_expect(game.phase == "terrain" and heavy["assembly"] == "unassembled", "Selecting assembly opens calibration")
+	_button("cancel_assembly")
+	_expect(game.phase == "interact" and Units.can_assemble(heavy), "Canceling before input must leave the opportunity available")
+	_button("assemble_heavy")
+	_calibration_key(true)
+	game._advance_qte(Qte.ATTEMPT_TIME)
+	_calibration_key(false)
+	_expect(game.qte.get("result") == "failed" and heavy["assembly"] == "unassembled", "Missing calibration must not install the launcher")
+	game._advance_qte(Qte.FAILURE_HOLD)
+	_expect(game.phase == "interact" and not Units.can_assemble(heavy), "A failed attempt closes calibration and blocks this round")
+	game._on_button("assemble_heavy")
+	_expect(game.qte.is_empty(), "Direct action cannot bypass the failed attempt")
+	_button("resolve")
+	await _wait_for_resolution()
+	_button("end_buy")
+	_button("end_move")
+	_cell("A1")
+	_expect(Units.can_assemble(heavy), "Assembly unlocks after the round advances")
+	_button("assemble_heavy")
+	_track_calibration()
+	_expect(game.qte.get("result") == "success", "Tracking the signal must finish match calibration")
 	_expect(heavy["assembly"] == "pending" and not Units.is_protected(heavy) and Combat.shot_capacity(heavy, game.st) == 0,
 		"Assembly occupies the round and ends unassembled supply protection")
+	game._advance_qte(Qte.SUCCESS_HOLD)
+	_expect(game.phase == "interact", "Successful calibration returns to the combat phase")
 	_button("resolve")
 	await _wait_for_resolution()
 	_button("end_buy")
@@ -351,7 +433,7 @@ func _standard_heavy_activation() -> void:
 func _standard_match_to_result() -> void:
 	for route_mode in [false, true]:
 		seed(2311)
-		_button("standard_game")
+		game.new_game()
 		_button("prep_infantry")
 		_button("spec_tunnel")
 		_button("prep_sentry")
@@ -381,7 +463,18 @@ func _standard_match_to_result() -> void:
 			await _wait_for_resolution()
 		_expect(game.phase == "over" and not game.over_msg.is_empty(), "Standard match from preparation must reach a result")
 		print("STANDARD_MATCH route=", route_mode, " round=", game.round_no, " phase=", game.phase)
+		_expect(View.buttons(game.snapshot()).is_empty(), "Result controls must wait for the entrance animation")
+		# The result entrance starts after the last projectile finishes its playback.
+		var deadline := Time.get_ticks_msec() + 10000
+		while game.result_elapsed < MatchResult.ACTIONS_AT and Time.get_ticks_msec() < deadline:
+			await process_frame
+		_expect(game.result_elapsed >= MatchResult.ACTIONS_AT, "Result animation must unlock the controls")
+		_button("toggle_log")
+		_expect(game.log_open, "The result must allow viewing the battle log")
+		_button("toggle_log")
+		_expect(not game.log_open, "Closing the battle log must return to the result")
 		_button("main_menu")
+		_expect(game.phase == "menu" and game.result_elapsed < 0.0, "Leaving the result must reset the animation")
 
 func _confirm_matching_builds() -> void:
 	_button("prep_start")
@@ -393,8 +486,81 @@ func _confirm_matching_builds() -> void:
 	_button("spec_" + game.sentry_spec)
 	_button("prep_start")
 
+func _match_modes() -> void:
+	for level in AI.LEVELS:
+		_button("field_menu")
+		_button("field_" + level)
+		_expect(game.match_mode == "field" and game.ai_level == level and not game.auto_mode, "Field matches must keep manual input and the selected level")
+		_button("prep_infantry")
+		_button("spec_dogleg")
+		_button("prep_sentry")
+		_button("spec_dogleg")
+		_button("prep_start")
+		_expect(game.phase == "deploy" and game.prep_side == "ally" and not game.enemy_build["spec"].is_empty(), "Field setup must assign the opponent automatically")
+		_button("deploy_confirm")
+		_button("sentry_auto")
+		_button("end_buy")
+		_expect(game.snapshot()["unplanned_units"] == [0, 2] and game.grid_focus, "Field movement must highlight both manually controlled units")
+		_button("end_move")
+		_expect(game.phase == "move" and game.confirm_stationary, "First confirmation must leave an escape from accidental stationary turns")
+		_click(_cell_point("B2"))
+		_click(_cell_point("B3"))
+		_expect(not game.confirm_stationary and game.move_paths.size() == 1 and game.snapshot()["unplanned_units"].size() == 1, "A new route must clear the warning and mark only the remaining unit")
+		_button("end_move")
+		_button("end_move")
+		_expect(game.phase == "interact" and not game.confirm_stationary and game.snapshot()["fog"], "Explicitly leaving a unit in place must proceed with fog intact")
+		game.units[2]["cell"] = Board.cell("A1")
+		game._select(2)
+		_button("assemble_heavy")
+		_expect(game.phase == "terrain" and game.qte.get("width") == Qte.LEVELS[level]["width"], "Live calibration must inherit the selected difficulty")
+		_button("cancel_assembly")
+		game._on_button("main_menu")
+	_button("ai_showcase")
+	_expect(game.phase == "spec" and game.prep_side == "ally" and not game.auto_mode,
+		"AI showcase must wait for blue configuration")
+	_button("prep_infantry")
+	_button("spec_balance")
+	_button("prep_sentry")
+	_expect(View.buttons(game.snapshot()).all(func(button: Dictionary) -> bool: return button["id"] != "spec_balance"),
+		"Balance must be offered only to infantry")
+	_button("spec_tunnel")
+	_button("prep_start")
+	_expect(game.phase == "spec" and game.prep_side == "enemy" and not game.auto_mode,
+		"AI showcase must wait for red configuration")
+	_button("prep_enemy_random")
+	_button("prep_infantry")
+	_button("spec_dogleg")
+	_button("prep_sentry")
+	_button("spec_dogleg")
+	_button("prep_start")
+	_expect(game.match_mode == "showcase" and game.auto_mode and not game.snapshot()["fog"], "AI showcase must automate both teams and reveal the board")
+	_expect(game.units[0]["spec"] == "balance" and game.units[1]["spec"] == "tunnel"
+		and game.units[3]["spec"] == "dogleg" and game.units[4]["spec"] == "dogleg",
+		"AI showcase must keep each team's confirmed configurations")
+	_expect(Movement.can_enter(game.units[0], "plain") and not Movement.can_enter(game.units[0], "tunnel")
+		and Movement.can_enter(game.units[0], "highland"), "Balance infantry must enter highland but not tunnels")
+	game._auto_step()
+	_expect(View.buttons(game.snapshot()).all(func(button: Dictionary) -> bool: return button["id"] in ["main_menu", "toggle_log"]), "Showcase must expose spectator controls only")
+	_button("main_menu")
+
+func _ai_levels() -> void:
+	var shooter := Units.make("E1", "enemy", "infantry", "E4", 100)
+	var target := Units.make("P1", "ally", "infantry", "D4", 60)
+	for level in AI.LEVELS:
+		var fresh := shooter.duplicate()
+		fresh["heat"] = 24
+		AI.declare_side([fresh, target], "enemy", game.st, "", -1, level)
+		var expected := {"rookie": 3, "standard": 6, "veteran": 5}
+		_expect(fresh["fired"] == expected[level], "AI level must change fire and heat decisions: " + level)
+		_expect((fresh["overheat"] > 0) == (level == "standard"), "Veteran must avoid jamming on a healthy target")
+	var rookie := Units.make("E1", "enemy", "infantry", "H4", 100)
+	var standard := rookie.duplicate()
+	AI.move_side([rookie], "enemy", game.st, 3, "", Callable(), "rookie")
+	AI.move_side([standard], "enemy", game.st, 3, "", Callable(), "standard")
+	_expect(rookie["moves_used"] == 1 and standard["moves_used"] > 1, "Rookie must give the player more time to contest control zones")
+
 func _sentry_opening_path() -> void:
-	_button("standard_game")
+	game.new_game()
 	_expect(game.prep_unit.is_empty(), "Preparation must begin with the roster overview")
 	game._on_button("prep_start")
 	_expect(game.phase == "spec", "Cannot start with unselected builds")
@@ -466,8 +632,8 @@ func _sentry_opening_path() -> void:
 		and game.units[3]["spec"] == "dogleg" and game.units[4]["spec"] == "tunnel", "Each side must apply its own terrain choices")
 	var infantry: Dictionary = game.units[0].duplicate()
 	var opponent: Dictionary = game.units[3]
-	_expect(infantry["max_hp"] == 300 and infantry["heat_max"] == 18 and infantry["cooling"] == 4 and infantry["shots"] == 12, "Ally infantry must apply power and burst")
-	_expect(opponent["max_hp"] == 350 and opponent["heat_max"] == 13 and opponent["cooling"] == 8 and opponent["shots"] == 9, "Enemy infantry must apply health and cooling")
+	_expect(infantry["max_hp"] == 300 and infantry["heat_max"] == 16 and infantry["cooling"] == 4 and infantry["shots"] == 12, "Ally infantry must apply power and burst")
+	_expect(opponent["max_hp"] == 350 and opponent["heat_max"] == 12 and opponent["cooling"] == 6 and opponent["shots"] == 9, "Enemy infantry must apply health and cooling")
 	var health_cooling := infantry.duplicate()
 	Units.configure_infantry(health_cooling, "health", "cooling")
 	_expect(health_cooling["hp"] == 350 and health_cooling["max_hp"] == 350, "Health chassis must start at its full 350 HP")
@@ -486,12 +652,12 @@ func _sentry_opening_path() -> void:
 		for unit in profiles:
 			unit["power"] -= game.st["evadeCost"]
 		RoundRules.apply(profiles, {"round": turn, "settings": game.st})
-	_expect(infantry["power"] == 36 and health_cooling["power"] == 20
+	_expect(infantry["power"] == 32 and health_cooling["power"] == 18
 		and Movement.move_budget(health_cooling, game.st) == 1, "Two consecutive evades must leave only the power chassis able to evade again")
 	for unit in [infantry, health_cooling]:
-		unit["heat"] = 12
-	_expect(Combat.shot_capacity(infantry, game.st) == 6 and Combat.shot_capacity(health_cooling, game.st) == 1,
-		"At heat 12, burst can fire six rounds and cooling can fire one")
+		unit["heat"] = 11
+	_expect(Combat.shot_capacity(infantry, game.st) == 5 and Combat.shot_capacity(health_cooling, game.st) == 1,
+		"At heat 11, burst can fire five rounds and cooling can fire one")
 	var shots := [[], []]
 	for unit in profiles:
 		unit["heat"] = 0
@@ -500,7 +666,7 @@ func _sentry_opening_path() -> void:
 		for i in profiles.size():
 			shots[i].append(Combat.declare(profiles[i], game.st))
 		RoundRules.apply(profiles, {"round": turn, "settings": game.st})
-	_expect(shots == [[12, 10, 4, 4, 4, 4, 4, 4], [9, 9, 9, 9, 9, 8, 8, 8]],
+	_expect(shots == [[12, 8, 0, 8, 0, 8, 0, 8], [9, 9, 0, 9, 9, 0, 9, 9]],
 		"Heat must constrain sustained fire with both profiles: %s" % [shots])
 	_expect(game.units[1]["cell"] == Board.cell("A2") and not game.sentry_ai, "Saving a route must not move the sentry")
 	_button("end_buy")
@@ -538,8 +704,27 @@ func _sentry_opening_path() -> void:
 	_expect(sentry["cell"] == Board.cell("A4") and game.sentry_step == 2, "The sentry must resume the original route after recovery")
 	game._on_button("main_menu")
 
+func _opening_procurement_budget() -> void:
+	for small_packs in [1, 3]:
+		game.new_game()
+		game._apply_spec("dogleg")
+		_expect(game.phase == "buy" and game.gold == 50 and game.enemy_gold == 50,
+			"Both sides must enter opening procurement with 50 gold")
+		game._select(0)
+		for i in small_packs:
+			_button("buy_small")
+		game._select(2)
+		for i in 5 - small_packs:
+			_button("buy_big")
+		_expect(game.gold == 0 and game.phase == "move" and game.units[0]["ammo"] == small_packs * 10
+			and game.units[2]["ammo"] == 5 - small_packs,
+			"Opening procurement must support favoring either robot and advance on exact spend")
+		game._round_end()
+		_expect(game.round_no == 2 and game.gold == 40, "The second round must add the standard 40 gold")
+	game._on_button("main_menu")
+
 func _stage_controls() -> void:
-	_button("standard_game")
+	game.new_game()
 	_button("prep_infantry")
 	_button("spec_tunnel")
 	_button("prep_sentry")
@@ -554,7 +739,7 @@ func _stage_controls() -> void:
 	game._buy("small")
 	game._on_button("end_move")
 	game._on_button("resolve")
-	_expect(game.phase == "buy" and game.gold == gold_before and sentry["ammo"] == 80, "Procurement must reject sentry ammo and later controls")
+	_expect(game.phase == "buy" and game.gold == gold_before and sentry["ammo"] == 60, "Procurement must reject sentry ammo and later controls")
 	_button("end_buy")
 	_cell("A2")
 	_cell("A3")
@@ -572,19 +757,19 @@ func _stage_controls() -> void:
 	game._buy("small")
 	game._on_button("end_buy")
 	game._on_button("end_move")
-	_expect(game.phase == "interact" and game.drafts.is_empty() and game.gold == gold_before and sentry["ammo"] == 80,
+	_expect(game.phase == "interact" and game.drafts.is_empty() and game.gold == gold_before and sentry["ammo"] == 60,
 		"Attack planning must reject sentry commands and earlier-stage actions")
 	_button("resolve")
 	var remaining: int = sentry["ammo"]
 	game._on_button("resolve")
-	_expect(remaining < 80 and sentry["ammo"] == remaining, "Sentry must fire once through AI during confirmation")
+	_expect(remaining < 60 and sentry["ammo"] == remaining, "Sentry must fire once through AI during confirmation")
 	await _wait_for_resolution()
 	_expect(game.phase == ("buy" if game._can_purchase() else "move") and game.round_no == 2, "The next round must skip unavailable purchases")
 	game._on_button("main_menu")
 
 func _standard_routes() -> void:
 	for power in [60, 95, 100]:
-		_button("standard_game")
+		game.new_game()
 		_button("prep_infantry")
 		_button("spec_dogleg")
 		_button("prep_sentry")
@@ -703,10 +888,14 @@ func _highland_scoring() -> void:
 	game._round_end()
 	_expect(left["owner"] == "ally" and right["owner"] == "enemy" and game.ctl_ally == Board.CTL_MAX - Capture.CONTROL_COST and game.ctl_enemy == Board.CTL_MAX - Capture.CONTROL_COST,
 		"C4 and F5 must score independently using the same rate")
-	game.ctl_ally = 1
-	game.ctl_enemy = 1
-	game._round_end()
-	_expect(game.phase == "over" and game.winner == "draw", "Both highlands scoring to zero at the same time must draw")
+	for scenario in [[100, 100, "draw"], [101, 100, "ally"], [100, 101, "enemy"]]:
+		game.phase = "resolve"
+		game.ctl_ally = 1
+		game.ctl_enemy = 1
+		game.damage_dealt = {"ally": scenario[0], "enemy": scenario[1]}
+		game._round_end()
+		_expect(game.phase == "over" and game.ctl_ally == 0 and game.ctl_enemy == 0 and game.winner == scenario[2],
+			"Simultaneous zero from real highland scoring must be decided by accumulated damage")
 
 	game.new_game()
 	game._apply_spec("dogleg")
@@ -816,11 +1005,11 @@ func _standard_orders() -> void:
 	game._log("敌方坐标测试 A8", true)
 	_expect(game.snapshot()["enemy_gold"] == null and game.snapshot()["units"][5].is_empty(), "Manual snapshots must conceal enemy gold and hidden units")
 	_expect(not game.snapshot()["logs"].has("敌方坐标测试 A8"), "Manual logs must conceal enemy coordinates")
-	_button("auto")
+	game.auto_mode = true
 	_expect(game.snapshot()["enemy_gold"] == game.enemy_gold and game.snapshot()["units"][5]["cell"] == Board.cell("A8"), "Automatic mode must show both sides")
 	_expect(game.snapshot()["logs"].has("敌方坐标测试 A8"), "Automatic mode shows full logs")
-	_button("auto")
-	_expect(game.snapshot()["units"][5].is_empty(), "Turning off automatic mode must restore fog")
+	game.auto_mode = false
+	_expect(game.snapshot()["units"][5].is_empty(), "Manual mode must apply fog")
 	_cell("D3")
 	_button("attack_mode")
 	_cell("A8")
@@ -866,10 +1055,10 @@ func _standard_orders() -> void:
 	game._on_button("main_menu")
 
 func _capture_lesson() -> void:
-	_expect(game.lesson == "capture" and game.unlocked_lesson == 6, "Capture must be required before the final battle")
+	_expect(game.lesson == "capture" and game.unlocked_lesson == 7, "Capture must be required before the final battle")
 	_only_infantry()
 	game._on_button("end_move")
-	_expect(game.phase == "move" and game.unlocked_lesson == 6, "The guided practice must wait for a route into the zone")
+	_expect(game.phase == "move" and game.unlocked_lesson == 7, "The guided practice must wait for a route into the zone")
 	_cell("D4")
 	_button("end_move")
 	var zone: Dictionary = game.capture_zones["中央占领区"]
@@ -879,11 +1068,12 @@ func _capture_lesson() -> void:
 	_expect(not game.units[1]["alive"] and zone["progress"]["enemy"] == 1 and game.ctl_enemy == Board.CTL_MAX - Board.DEATH_CONTROL_COST and game.ctl_ally == Board.CTL_MAX - 2 * Capture.CONTROL_COST,
 		"Clearing the zone must reduce enemy progress and count the kill separately")
 	_button("end_move")
-	_expect(not game.assessment_passed and game.unlocked_lesson == 7 and zone["owner"] == "ally" and zone["progress"]["ally"] == 2 and game.ctl_enemy == Board.CTL_MAX - Board.DEATH_CONTROL_COST - Capture.CONTROL_COST,
+	_expect(not game.assessment_passed and game.unlocked_lesson == 8 and zone["owner"] == "ally" and zone["progress"]["ally"] == 2 and game.ctl_enemy == Board.CTL_MAX - Board.DEATH_CONTROL_COST - Capture.CONTROL_COST,
 		"Clearing the last enemy progress must transfer control, score and unlock the final battle")
 
 func _final_battle() -> void:
 	_expect(game.lesson == "final_battle" and game.units.size() == 6, "Final battle must start with a 3V3 roster")
+	_expect(game.units[1]["ammo"] == 60 and game.units[4]["ammo"] == 60, "Both sentries in final battle must start with 60 rounds")
 	_button("prep_infantry")
 	_button("spec_tunnel")
 	_button("prep_sentry")
@@ -952,7 +1142,7 @@ func _final_battle() -> void:
 		if game.units[1]["ammo"] < sentry_ammo:
 			fired_by["sentry"] = true
 		await _wait_for_resolution()
-	_expect(fired_by.size() == 3 and game.assessment_passed and game.unlocked_lesson == 8,
+	_expect(fired_by.size() == 3 and game.assessment_passed and game.unlocked_lesson == Tutorial.LESSONS.size(),
 		"The final assessment must be winnable using all three robots")
 	_expect(game.units.slice(3).all(func(enemy: Dictionary) -> bool: return not enemy["alive"]),
 		"Victory requires destroying all three enemy robots")

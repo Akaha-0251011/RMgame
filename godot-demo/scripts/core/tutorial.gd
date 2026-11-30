@@ -8,6 +8,7 @@ const LESSONS := {
 	"infantry": "认识步兵",
 	"movement": "移动与地形",
 	"combat": "攻击与规避",
+	"reactor": "热量与功率",
 	"economy": "金币与弹药",
 	"roles": "认识哨兵",
 	"heavy": "重装与发射单元装配",
@@ -26,7 +27,7 @@ const BLIND_SHOTS := [1, 1, 10]
 const BLIND_SEED := 42
 const HEAVY_BENCH := "A1"
 const HEAVY_TARGET := "A4"
-const ASSEMBLY_WIDTH := 20.0
+const REACTOR_TARGET := "F3"
 const SENTRY_TARGET := "A5"
 const SENTRY_PRACTICE_AMMO := 3
 const CAPTURE_ZONE := "中央占领区"
@@ -38,6 +39,7 @@ static func board_area(lesson: String, stage: int) -> Rect2i:
 	match lesson:
 		"infantry", "movement": return Rect2i(0, 1, 3, 3)
 		"economy": return Rect2i(0, 0, 2, 3)
+		"reactor": return Rect2i(3, 1, 3, 3)
 		"roles": return Rect2i(0, 1, 3, 4)
 		"heavy": return Rect2i(0, 0, 2, 4)
 		"capture": return Rect2i(3, 2, 2, 3)
@@ -95,6 +97,11 @@ static func roster(lesson: String, power: int) -> Array:
 			return [
 				Units.make("P1", "ally", "infantry", FIELD_CELL, power),
 			]
+		"reactor":
+			var unit := Units.make("P1", "ally", "infantry", "D3", 25)
+			Units.configure_infantry(unit, Catalog.DEFAULT_INFANTRY_CHASSIS, Catalog.DEFAULT_INFANTRY_LAUNCHER)
+			unit["heat"] = unit["heat_max"] - 3
+			return [unit, _target(REACTOR_TARGET, 250)]
 		"combat":
 			return [
 				Units.make("P1", "ally", "infantry", "D3", power),
