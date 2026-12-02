@@ -124,6 +124,9 @@ var match_music: MatchMusic
 var battle_audio: BattleAudio
 var audible_evaders := {}
 var status_bursts := {}
+var roguelike_layer: CanvasLayer
+var league_canvas_size: Vector2i
+var league_canvas_aspect: Window.ContentScaleAspect
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -1642,6 +1645,44 @@ func _restart_match() -> void:
 		"showcase": _start_showcase()
 		_: new_game()
 
+func _open_roguelike() -> void:
+	if phase != "menu" or is_instance_valid(roguelike_layer):
+		return
+	var floor_scene := load("res://scenes/roguelike/first_floor.tscn") as PackedScene
+	if floor_scene == null:
+		return
+	var screen := floor_scene.instantiate()
+	var window := get_window()
+	league_canvas_size = window.content_scale_size
+	league_canvas_aspect = window.content_scale_aspect
+	window.content_scale_size = Vector2i(1440, 900)
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	set_process(false)
+	set_process_unhandled_input(false)
+	if match_music != null:
+		match_music.update_phase("roguelike", "", false)
+	roguelike_layer = CanvasLayer.new()
+	roguelike_layer.layer = 20
+	add_child(roguelike_layer)
+	screen.connect("exit_requested", _close_roguelike, CONNECT_DEFERRED)
+	screen.connect("fullscreen_requested", _toggle_fullscreen)
+	roguelike_layer.add_child(screen)
+
+func _close_roguelike() -> void:
+	if not is_instance_valid(roguelike_layer):
+		return
+	remove_child(roguelike_layer)
+	roguelike_layer.queue_free()
+	roguelike_layer = null
+	var window := get_window()
+	window.content_scale_size = league_canvas_size
+	window.content_scale_aspect = league_canvas_aspect
+	hover = Vector2i(-1, -1)
+	set_process(true)
+	set_process_unhandled_input(true)
+	queue_redraw()
+
+
 func _on_button(id: String) -> void:
 	if phase == "tutorial_menu" and Tutorial.LESSONS.has(id):
 		if Tutorial.LESSONS.keys().find(id) <= unlocked_lesson:
@@ -1698,6 +1739,8 @@ func _on_button(id: String) -> void:
 						_begin_procurement()
 					else:
 						_begin_deployment()
+		"roguelike":
+			_open_roguelike.call_deferred()
 		"field_menu":
 			phase = "difficulty"
 		"field_rookie", "field_standard", "field_veteran":

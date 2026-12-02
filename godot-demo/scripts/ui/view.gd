@@ -216,7 +216,8 @@ static func buttons(s: Dictionary) -> Array:
 			_btn(Rect2(365, 303, 450, 56), "实战 · 对抗 AI", "field_menu"),
 			_btn(Rect2(365, 376, 450, 56), "AI 对局 · 观战", "ai_showcase"),
 			_btn(Rect2(365, 449, 450, 56), "教学模式", "tutorial_menu"),
-			_btn(Rect2(465, 535, 250, 44), "设置", "settings"),
+			_btn(Rect2(365, 522, 450, 56), "Roguelike · 远征测试", "roguelike"),
+			_btn(Rect2(465, 607, 250, 44), "设置", "settings"),
 		]
 	if s["phase"] == "settings":
 		return [
