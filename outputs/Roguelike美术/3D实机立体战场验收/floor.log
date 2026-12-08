@@ -1,0 +1,6 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+ERROR: Failed to read the root certificate store.
+   at: get_system_ca_certificates (platform/windows/os_windows.cpp:2582)
+TUNNEL_GENERATION ud=100 lr=100 cross=100
+AGENT_RESULT: {"enemy_seeds":64,"failures":0,"fifth_room_locations":{"center":56,"edge":44},"five_floor_routes":1,"ok":true,"seeds_per_floor":100,"two_floor_routes":2}
