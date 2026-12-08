@@ -4,16 +4,7 @@ const Type = preload("res://scripts/ui/typeface.gd")
 const Art = preload("res://scripts/ui/button_art.gd")
 const CardFace = preload("res://scripts/roguelike/card_face.gd")
 const Data = preload("res://scripts/roguelike/floor_data.gd")
-const Arena = preload("res://assets/arena/arena_deck.png")
-const Layout = preload("res://scripts/roguelike/floor_layout.gd")
-const TileArt = preload("res://scripts/roguelike/tile_art.gd")
-const Infantry = preload("res://assets/robots/infantry-battle.png")
-const Tunnel = preload("res://assets/robots/infantry-tunnel-battle.png")
-const Dogleg = preload("res://assets/robots/infantry-dogleg-battle.png")
-const Sentry = preload("res://assets/robots/sentry-battle.png")
-const Heavy = preload("res://assets/robots/heavy-battle.png")
 
-const Camera = preload("res://scripts/roguelike/battle_camera.gd")
 const CARD_SIZE := Vector2(153, 102)
 const BLUE := Color("#72dfff")
 const RED := Color("#ff777b")
@@ -110,10 +101,6 @@ static func panel(cv: CanvasItem, rect: Rect2, fill := PANEL, accent := Color("#
 static func clip(value: String, length: int) -> String:
 	return value if value.length() <= length else value.left(length - 1) + "…"
 
-static func robot(cv: CanvasItem, sheet: Texture2D, rect: Rect2, tint: Color, direction: int) -> void:
-	var half: Vector2 = sheet.get_size() / 2.0
-	cv.draw_texture_rect_region(sheet, rect, Rect2(Vector2(direction % 2, direction >> 1) * half, half), tint)
-
 static func speed_badge(cv: CanvasItem, center: Vector2, number: String, color: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in 6:
@@ -125,71 +112,36 @@ static func speed_badge(cv: CanvasItem, center: Vector2, number: String, color: 
 	cv.draw_polyline(loop, color, 1.5)
 	text(cv, center + Vector2(-5.0 if number.length() == 1 else -9.0, 6), number, 17, color, Type.READOUT)
 
-static func unit(cv: CanvasItem, rect: Rect2, sprite: Texture2D, hp: int, maximum: int, color: Color, facing: int, marked: bool, tag := "", focus := false) -> void:
-	var height := minf(rect.size.x, rect.size.y)
-	var center: Vector2 = rect.get_center() + Vector2(0, height * 0.10)
-	cv.draw_circle(center, height * 0.36, Color(0.02, 0.04, 0.06, 0.68))
-	cv.draw_arc(center, height * 0.36, 0, TAU, 32, color, 2.5 if marked else 1.2, true)
-	if marked:
-		cv.draw_rect(rect.grow(-3), color, false, 2)
-	var art_size := Vector2.ONE * height * (1.08 if focus else 0.90)
-	robot(cv, sprite, Rect2(rect.get_center() - art_size * 0.5 - Vector2(0, height * 0.05), art_size), Color.WHITE, facing)
-	var bar := Rect2(rect.position + Vector2(12, rect.size.y - 12), Vector2(rect.size.x - 24, 5))
-	cv.draw_rect(bar, Color("#1a2835"))
-	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp / maxi(1, maximum), 5)), color)
-	if focus:
-		var at := rect.get_center() - Vector2(0, height * 0.43)
-		var pointer := PackedVector2Array([at + Vector2(-9, -4), at + Vector2(9, -4), at + Vector2(0, 7)])
-		cv.draw_colored_polygon(pointer, Color("#dcfaff"))
-		pointer.append(pointer[0])
-		cv.draw_polyline(pointer, Color("#16334a"), 1.4, true)
+static func _outline(cv: CanvasItem, g, cell: Vector2i, fill: Color, edge: Color, width: float) -> void:
+	var points: PackedVector2Array = g.camera.cell_polygon(cell)
+	if fill.a > 0:
+		cv.draw_colored_polygon(points, fill)
+	points.append(points[0])
+	cv.draw_polyline(points, edge, width, true)
+
+
+static func _unit_overlay(cv: CanvasItem, g, cell: Vector2i, hp: int, maximum: int, color: Color, marked: bool, tag: String) -> void:
+	var ground: Vector2 = g.camera.cell_screen_center(cell)
+	var top: Vector2 = g.camera.cell_screen_center(cell, 1.08)
+	var width := clampf(ground.distance_to(top), 26.0, 72.0)
+	var bar := Rect2(top + Vector2(-width * 0.5, -4), Vector2(width, 5))
+	cv.draw_rect(bar.grow(1), Color("#101824"))
+	cv.draw_rect(Rect2(bar.position, Vector2(width * hp / maxi(1, maximum), 5)), color)
 	if not tag.is_empty():
-		var mark := Rect2(rect.end - Vector2(20, 26), Vector2(10, 10))
-		cv.draw_rect(mark, color)
-		cv.draw_rect(mark, Color("#0b1420"), false, 1)
+		text(cv, top + Vector2(-13, -8), tag, 13, color, Type.BODY)
+	if marked:
+		_outline(cv, g, cell, Color.TRANSPARENT, color, 2.0)
+
 
 static func grid(cv: CanvasItem, g) -> void:
 	var run = g.run
-	if not run.has_boundary():
-		cv.draw_texture_rect(Arena, Rect2(84, 22, 1272, 856), false)
-	var dimensions: Vector2i = run.map_size()
-	var rim := 1 if run.has_boundary() else 0
-	for y in range(-rim, dimensions.y + rim):
-		for x in range(-rim, dimensions.x + rim):
-			var cell := Vector2i(x, y)
-			var rect: Rect2 = g._cell_rect(cell)
-			if not rect.intersects(Camera.VIEW):
-				continue
-			if not run.has_map_cell(cell):
-				if run.has_boundary_cell(cell):
-					TileArt.draw_tile(cv, rect, Layout.BOUNDARY, true)
-				continue
-			if not run.is_explored(cell):
-				cv.draw_rect(rect, Color("#101824"))
-				cv.draw_rect(rect, Color("#29364a"), false, 1)
-				continue
-			var visible: bool = run.is_visible(cell)
-			var kind: int = run.tile_at(cell)
-			if kind == Layout.SUPPLY and run.state.event_used:
-				kind = Layout.DECK
-			TileArt.draw_tile(cv, rect, kind, visible)
-			if kind == Layout.SUPPLY:
-				Art.draw_icon(cv, rect.get_center(), "ammo", Color("#c0ffac") if visible else Color("#729e75"), 25)
-	for x in dimensions.x:
-		var rect: Rect2 = g._cell_rect(Vector2i(x, 0))
-		text(cv, Vector2(rect.get_center().x - 5, Camera.VIEW.position.y - 6), char(65 + x), 14, SOFT, Type.READOUT)
-	for y in dimensions.y:
-		var rect: Rect2 = g._cell_rect(Vector2i(0, y))
-		text(cv, Vector2(Camera.VIEW.position.x - 22, rect.get_center().y + 5), str(y + 1), 15, SOFT, Type.READOUT)
+
 	for intent: Dictionary in run.visible_intents():
 		if intent.kind == "area":
 			for cell: Vector2i in intent.area:
 				if not run.is_visible(cell):
 					continue
-				var area_rect: Rect2 = g._cell_rect(cell).grow(-2)
-				cv.draw_rect(area_rect, Color(1, 0.18, 0.22, 0.25))
-				cv.draw_rect(area_rect, RED, false, 2)
-				Art.draw_icon(cv, area_rect.position + Vector2(16, 16), "attack", RED, 18)
+				_outline(cv, g, cell, Color(1, 0.18, 0.22, 0.25), RED, 2.0)
 		elif intent.kind == "shot":
 			var enemy: Dictionary = run.state.enemies[intent.enemy]
 			var target: int = intent.target
@@ -200,25 +152,23 @@ static func grid(cv: CanvasItem, g) -> void:
 			cv.draw_dashed_line(g._cell_rect(enemy.cell).get_center(), g._cell_rect(run.ally_state(target).cell).get_center(), Color(1.0, 0.42, 0.48, 0.73), 2.3, 8)
 	if run.phase == "move" and g._active_card() >= 0:
 		for cell: Vector2i in run.reachable(g._active_card()).keys():
-			var reach_rect: Rect2 = g._cell_rect(cell).grow(-3)
-			cv.draw_rect(reach_rect, Color(0.22, 0.74, 1, 0.20))
-			cv.draw_rect(reach_rect, BLUE, false, 1.5)
+			_outline(cv, g, cell, Color(0.22, 0.74, 1, 0.20), BLUE, 1.5)
 	if g.destination.x >= 0:
-		cv.draw_rect(g._cell_rect(g.destination).grow(-3), Color(0.24, 0.78, 1, 0.32))
-		cv.draw_rect(g._cell_rect(g.destination).grow(-3), BLUE, false, 3)
+		_outline(cv, g, g.destination, Color(0.24, 0.78, 1, 0.32), BLUE, 3.0)
 	if g.hover.x >= 0:
-		cv.draw_rect(g._cell_rect(g.hover).grow(-1), Color(1, 1, 1, 0.40), false, 1)
+		_outline(cv, g, g.hover, Color.TRANSPARENT, Color(1, 1, 1, 0.56), 1.0)
+		var label_at: Vector2 = g.camera.cell_screen_center(g.hover)
+		text(cv, label_at + Vector2(9, 14), Data.coord(g.hover), 13, TEXT, Type.READOUT)
 	for i in run.state.enemies.size():
 		var e: Dictionary = run.state.enemies[i]
 		if not run.enemy_visible(i):
 			continue
-		var sheet: Texture2D = Dogleg if e.art == "infantry-dogleg" else Sentry if e.art == "sentry" else Heavy
 		var tint: Color = RED if i == run.state.enemies.size() - 1 else GOLD if i == 2 else Color("#ff9b9e")
 		var targeted := false
 		if run.phase == "plan" and g._active_card() >= 0:
 			var aim: Dictionary = Data.CARDS[g._hand()[g._active_card()]]
 			targeted = aim.kind in ["attack", "taunt"] and run.can_target(aim, i)
-		unit(cv, g._cell_rect(e.cell), sheet, e.hp, e.max_hp, tint, 3, targeted, "首领" if i == 3 else "精英" if i == 2 else "")
+		_unit_overlay(cv, g, e.cell, e.hp, e.max_hp, tint, targeted, "首领" if i == 3 else "精英" if i == 2 else "")
 	if run.phase == "plan":
 		for draft in run.plan:
 			if draft != null and draft.target >= 0:
@@ -227,12 +177,11 @@ static func grid(cv: CanvasItem, g) -> void:
 		var ally: Dictionary = run.ally_state(index)
 		if ally.hp <= 0:
 			continue
-		var ally_sheet: Texture2D = ([Tunnel, Dogleg, Infantry][run.config.terrain] as Texture2D) if index == 0 else Sentry
 		var marked: bool = run.active_unit == index
 		if run.phase == "plan" and g._active_card() >= 0:
 			var held: Dictionary = Data.CARDS[g._hand()[g._active_card()]]
 			marked = marked or held.kind == "cover" and run.can_target(held, index)
-		unit(cv, g._cell_rect(ally.cell), ally_sheet, ally.hp, ally.max_hp, BLUE, 1, marked, "护卫" if index == 1 else "", run.active_unit == index)
+		_unit_overlay(cv, g, ally.cell, ally.hp, ally.max_hp, BLUE, marked, "护卫" if index == 1 else "")
 
 static func drag_preview(cv: CanvasItem, g, card: Dictionary) -> void:
 	var run = g.run

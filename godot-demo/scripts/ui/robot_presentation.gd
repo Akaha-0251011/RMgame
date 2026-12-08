@@ -1,6 +1,7 @@
 extends Node2D
 ## One robot's visuals. The board may compose it into its canvas to order roofs and effects.
 
+const LeagueCamera := preload("res://scripts/ui/league_camera.gd")
 const RobotTextures := preload("res://scripts/ui/robot_textures.gd")
 const Units := preload("res://scripts/core/units.gd")
 const BattleEffects := preload("res://scripts/ui/battle_effects.gd")
@@ -69,9 +70,45 @@ func _draw() -> void:
 	var center := get_viewport_rect().get_center() if get_parent() == get_tree().root else Vector2.ZERO
 	draw_board(self, Transform2D.IDENTITY, center, _preview_unit, hp, pose, reaction, options)
 
+static func on_board(s: Dictionary, index: int) -> bool:
+	var unit: Dictionary = s["units"][index]
+	if unit.is_empty() or not s["board_area"].has_point(unit["cell"]):
+		return false
+	if unit["side"] == "enemy" and (s["prep_route_edit"] or (s["fog"] and not s["visible"].has(unit["cell"]))):
+		return false
+	if s["prep_route_edit"] and s["phase"] == "deploy" and not s["deployment"].has(index):
+		return false
+	var drag: Dictionary = s["board_drag"]
+	return drag.get("kind") != "deploy" or drag["unit"] != index
+
+
+static func board_pose(s: Dictionary, index: int) -> Dictionary:
+	var unit: Dictionary = s["units"][index]
+	var hp := int(s["piece_fx"].get(unit["id"], {}).get("hp", unit["hp"] if unit["alive"] else 0))
+	var pose: Dictionary = s["motion"].pose(unit)
+	var order: Dictionary = s["drafts"].get(index, {})
+	if hp > 0 and s["phase"] in ["interact", "resolve"] and order.has("cell") and order["cell"] != unit["cell"]:
+		pose["heading"] = Vector2(order["cell"] - unit["cell"]).angle()
+	var cell := Vector2(unit["cell"]) if hp <= 0 else Vector2(pose["cell"])
+	pose["world"] = Vector3(cell.x, LeagueCamera.moving_height(cell), cell.y)
+	pose["hp"] = hp
+	return pose
+
+
+static func battle_frame(type: String, heading: float) -> int:
+	var cardinal := posmod(roundi(heading / (PI * 0.5)), 4)
+	return (SENTRY_BATTLE_FRAMES if type == "sentry" else BATTLE_FRAMES)[cardinal]
+
+
+static func side_frame(type: String, faces_right: bool) -> int:
+	return (SENTRY_BATTLE_FRAMES if type == "sentry" else BATTLE_FRAMES)[0 if faces_right else 2]
+
+
 func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u: Dictionary,
 		hp: int, pose: Dictionary, reaction: Dictionary, options: Dictionary) -> Vector2:
 	var heading: float = pose["heading"]
+	var mode_3d: bool = options.get("mode_3d", false)
+	var head: Vector2 = options.get("head", center)
 	if hp <= 0:
 		return _draw_wreck(cv, board_transform, center, u, heading, reaction.get("wreck", 1.0), options)
 
@@ -82,12 +119,13 @@ func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u
 	var ally: bool = u["side"] == "ally"
 	var col := C_ALLY if ally else C_ENEMY
 	var rim := Color("#a4ddff") if ally else Color("#ffb0a9")
-	cv.draw_circle(center + Vector2(0, 2), 23.0, Color("#0a1321", 0.84), true, -1.0, true)
-	cv.draw_circle(center, 21.0, Color("#31516b") if ally else Color("#603d47"), true, -1.0, true)
-	cv.draw_arc(center, 21.0, 0.0, TAU, 40, rim, 1.8, true)
-	BattleEffects.drive(cv, center, heading, options["motion_elapsed"], pose["drive"] * (1.0 - cover))
-	if options["selected"]:
-		cv.draw_arc(center, 26, 0, TAU, 28, C_GOLD, 2.5)
+	if not mode_3d:
+		cv.draw_circle(center + Vector2(0, 2), 23.0, Color("#0a1321", 0.84), true, -1.0, true)
+		cv.draw_circle(center, 21.0, Color("#31516b") if ally else Color("#603d47"), true, -1.0, true)
+		cv.draw_arc(center, 21.0, 0.0, TAU, 40, rim, 1.8, true)
+		BattleEffects.drive(cv, center, heading, options["motion_elapsed"], pose["drive"] * (1.0 - cover))
+		if options["selected"]:
+			cv.draw_arc(center, 26, 0, TAU, 28, C_GOLD, 2.5)
 	var clock: float = options["clock"]
 	var show_status: bool = Vector2(u["cell"]).is_equal_approx(pose["cell"])
 	var show_overheat: bool = options["show_overheat"]
@@ -96,14 +134,15 @@ func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u
 		burst = {}
 	var orbits: Array[int] = []
 	if show_status:
-		StatusFx.draw_base(cv, center, u, clock)
+		if not mode_3d:
+			StatusFx.draw_base(cv, center, u, clock)
 		orbits = StatusFx.active_orbits(u, show_overheat, burst)
 		StatusFx.draw_orbits(cv, center, orbits, clock, burst, false)
 		StatusFx.draw_orbit_icons(cv, center, u, clock, show_overheat, false)
-	var muzzle := center
+	var muzzle: Vector2 = options.get("muzzle", center)
 	if u.has("glyph"):
 		_draw_glyph(cv, center, u["glyph"], Color.WHITE)
-	else:
+	elif not mode_3d:
 		var forward := Vector2.from_angle(heading)
 		var flank := forward.orthogonal()
 		cv.draw_colored_polygon(PackedVector2Array([
@@ -116,7 +155,7 @@ func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u
 		StatusFx.draw_orbits(cv, center, orbits, clock, burst, true)
 		StatusFx.draw_orbit_icons(cv, center, u, clock, show_overheat, true)
 	if u["type"] == "heavy":
-		var badge_center := center + Vector2(20, 13)
+		var badge_center := head + Vector2(25, -7) if mode_3d else center + Vector2(20, 13)
 		var flash: Dictionary = options["assembly_flash"]
 		var assembly := assembly_state(u)
 		if flash.get("id") == u["id"]:
@@ -125,18 +164,23 @@ func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u
 			cv.draw_arc(badge_center, lerpf(10.0, 23.0, progress), 0.0, TAU, 24, Color(flash_color, 1.0 - progress), 2.0, true)
 		_draw_assembly_badge(cv, badge_center, assembly)
 	var ratio: float = float(hp) / float(u["max_hp"])
-	var bar := Rect2(center + Vector2(-22, 24), Vector2(44, 4))
+	var bar := Rect2(head + Vector2(-20, -10), Vector2(40, 4)) if mode_3d else Rect2(center + Vector2(-22, 24), Vector2(44, 4))
+	if mode_3d:
+		cv.draw_rect(bar.grow(1.0), Color("#101824"))
 	cv.draw_rect(bar, Color("#000000", 0.55), true)
-	cv.draw_rect(Rect2(bar.position, Vector2(44 * ratio, 4)), col, true)
+	cv.draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, 4)), col, true)
 	var heat_ratio: float = float(u["heat"]) / float(u["heat_max"])
-	cv.draw_rect(Rect2(center + Vector2(-22, 30), Vector2(44, 3)), Color("#000000", 0.55), true)
-	cv.draw_rect(Rect2(center + Vector2(-22, 30), Vector2(44 * heat_ratio, 3)), C_ENEMY if u["overheat"] > 0 else C_HEAT, true)
+	var heat_bar := Rect2(bar.position + Vector2(0, 6), Vector2(bar.size.x, 3))
+	cv.draw_rect(heat_bar, Color("#000000", 0.55), true)
+	cv.draw_rect(Rect2(heat_bar.position, Vector2(heat_bar.size.x * heat_ratio, 3)), C_ENEMY if u["overheat"] > 0 else C_HEAT, true)
 	if options["show_numbers"]:
-		ButtonArt.draw_resource_value(cv, center + Vector2(-30, -23), "hp", str(hp), Color.WHITE)
-		ButtonArt.draw_resource_value(cv, center + Vector2(5, -23), "ammo", str(u["ammo"]), C_TEXT)
+		var numbers_at := head + Vector2(0, -15 if mode_3d else -23)
+		ButtonArt.draw_resource_value(cv, numbers_at + Vector2(-30, 0), "hp", str(hp), Color.WHITE)
+		ButtonArt.draw_resource_value(cv, numbers_at + Vector2(5, 0), "ammo", str(u["ammo"]), C_TEXT)
 	if options["waiting_move"]:
 		var pulse := 0.5 + 0.5 * sin(float(options["clock"]) * TAU * 1.4)
-		var tip := center + Vector2(0, -30 - pulse * 4)
+		var lift := (32.0 if options["show_numbers"] else 15.0) if mode_3d else 30.0
+		var tip := head + Vector2(0, -lift - pulse * 4)
 		var points := PackedVector2Array([tip + Vector2(-8, -7), tip, tip + Vector2(8, -7)])
 		cv.draw_polyline(points, C_BG, 6.0, true)
 		cv.draw_polyline(points, C_GOLD, 3.0, true)
@@ -149,17 +193,18 @@ func draw_board(cv: CanvasItem, board_transform: Transform2D, center: Vector2, u
 
 func _draw_wreck(cv: CanvasItem, board_transform: Transform2D, center: Vector2, unit: Dictionary,
 		heading: float, wreck: float, options: Dictionary) -> Vector2:
-	cv.draw_circle(center, 21.0, Color("#313944"), true, -1.0, true)
-	cv.draw_arc(center, 21.0, 0.0, TAU, 32, Color("#828a95"), 1.4, true)
 	var muzzle := center
-	if unit.has("glyph"):
-		_draw_glyph(cv, center, unit["glyph"], Color("#bac0ca"))
-	else:
-		var shake := sin(wreck * TAU * 2.5) * (1.0 - wreck) * 0.22
-		var settle := sin(PI * smoothstep(0.0, 0.50, wreck))
-		var fall_offset := Vector2(0, settle * 5.0)
-		muzzle = draw_body(cv, board_transform, center + fall_offset, unit, heading,
-			wreck >= 0.18, 0.0, shake, options["cover"], Color("#ffbd83"))
+	if not options.get("mode_3d", false):
+		cv.draw_circle(center, 21.0, Color("#313944"), true, -1.0, true)
+		cv.draw_arc(center, 21.0, 0.0, TAU, 32, Color("#828a95"), 1.4, true)
+		if unit.has("glyph"):
+			_draw_glyph(cv, center, unit["glyph"], Color("#bac0ca"))
+		else:
+			var shake := sin(wreck * TAU * 2.5) * (1.0 - wreck) * 0.22
+			var settle := sin(PI * smoothstep(0.0, 0.50, wreck))
+			var fall_offset := Vector2(0, settle * 5.0)
+			muzzle = draw_body(cv, board_transform, center + fall_offset, unit, heading,
+				wreck >= 0.18, 0.0, shake, options["cover"], Color("#ffbd83"))
 	var label: String = options["wreck_label"]
 	if not label.is_empty():
 		var width := Typeface.BODY.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
@@ -187,8 +232,7 @@ func _draw_top(cv: CanvasItem, type: String, fallen := false) -> void:
 func draw_body(cv: CanvasItem, transform: Transform2D, center: Vector2, unit: Dictionary, heading: float, fallen := false, drive := 0.0, bank := 0.0, cover := 0.0, tint := Color.WHITE) -> Vector2:
 	var type: String = unit["type"]
 	var key := RobotTextures.art_key(type, unit.get("spec", ""))
-	var cardinal := posmod(roundi(heading / (PI * 0.5)), 4)
-	var frame: int = (SENTRY_BATTLE_FRAMES if type == "sentry" else BATTLE_FRAMES)[cardinal]
+	var frame := battle_frame(type, heading)
 	var view := ("battle_gray_%s" if fallen else "battle_%s") % frame
 	var art := RobotTextures.get_art(key, view)
 	var alpha := RobotTextures.opacity(key, view)

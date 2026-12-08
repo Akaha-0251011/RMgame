@@ -251,6 +251,9 @@ func _enemy_mobility() -> void:
 
 func _generated_layout_and_fog() -> void:
 	var contours := {}
+	var tunnel_counts := {}
+	var elevation_counts := {Layout.RAMP: 0, Layout.HIGH_TALL: 0}
+	var prop_ids := {}
 	for seed_value in 100:
 		var generated := Layout.generate(seed_value)
 		var tiles: Dictionary = generated.tiles
@@ -259,7 +262,33 @@ func _generated_layout_and_fog() -> void:
 		var coordinates := tiles.keys()
 		coordinates.sort()
 		contours[str(coordinates)] = true
-		_check(generated == Layout.generate(seed_value), "same seed reproduces layout")
+		var regenerated := Layout.generate(seed_value)
+		_check(generated == regenerated, "same seed reproduces layout")
+		_check(not generated.props.is_empty() and generated.props == regenerated.props,
+			"generated props are nonempty and deterministic")
+		for prop: Dictionary in generated.props:
+			prop_ids[prop.id] = true
+			var cell: Vector2i = prop.cell
+			var facing: Vector2i = prop.facing
+			_check(facing in Layout.DIRECTIONS and prop.source_cell == cell + facing and tiles.has(prop.source_cell),
+				"prop faces an existing visibility source")
+			_check(not prop.id.begins_with("D01") and not prop.id.begins_with("S01"),
+				"set dressing cannot imitate gameplay supplies")
+			match prop.mount:
+				"boundary_wall", "apron":
+					_check(generated.boundary.has(cell) and not tiles.has(cell),
+						"perimeter props mount outside the playable tiles")
+					_check(generated.boundary_styles.has(Layout.boundary_edge_key(cell, facing)),
+						"perimeter props mount at a directional wall")
+					if prop.mount == "boundary_wall":
+						_check(tiles.get(prop.source_cell) in [Layout.DECK, Layout.GRATE, Layout.SUPPLY],
+							"perimeter wall props face flat ground")
+				"interior_wall":
+					_check(tiles.get(cell) in [Layout.WALL, Layout.HIGH_TALL]
+						and tiles.get(prop.source_cell) in [Layout.DECK, Layout.GRATE],
+						"interior props attach to blocked terrain and face open ground")
+				_:
+					_check(false, "unknown prop mount")
 		var blocked: Array = []
 		for y in bounds.y:
 			for x in bounds.x:
@@ -273,11 +302,44 @@ func _generated_layout_and_fog() -> void:
 		_check(Validator.validate(bounds, generated.start, boss, blocked, placements).is_empty(), "spawn placement and ordinary boss path")
 		for cell: Vector2i in generated.boundary:
 			_check(not tiles.has(cell), "restriction tiles never replace interior tiles")
+		for cell: Vector2i in tiles:
+			var kind: int = tiles[cell]
+			if elevation_counts.has(kind):
+				elevation_counts[kind] += 1
+				_check(generated.variants.get(cell, -1) in [0, 1, 2], "elevation has a valid appearance")
+			if kind == Layout.RAMP:
+				var uphill: Vector2i = generated.orientations.get(cell, Vector2i.ZERO)
+				_check(uphill in Layout.DIRECTIONS and tiles.get(cell + uphill) == Layout.HIGH,
+					"ramp high end joins a low highland")
+				var approach: int = tiles.get(cell - uphill, Layout.BOUNDARY)
+				_check(Layout.ordinary(approach) and approach != Layout.RAMP, "ramp has a flat ordinary approach")
+			elif kind == Layout.HIGH_TALL:
+				_check(not Layout.passable(kind, false, 0) and not Layout.passable(kind, true, 1),
+					"tall highland remains impassable with any movement card")
+			if not Layout.is_tunnel(kind):
+				continue
+			tunnel_counts[kind] = tunnel_counts.get(kind, 0) + 1
+			var exits := 0
+			for direction: Vector2i in Layout.DIRECTIONS:
+				var neighbor: int = tiles.get(cell + direction, Layout.BOUNDARY)
+				if Layout.ordinary(neighbor) and Layout.can_step(kind, neighbor, direction, false, 0):
+					exits += 1
+			_check(exits >= (3 if kind == Layout.TUNNEL_CROSS else 2), "generated tunnel has clear approaches")
 		_check(Layout._ordinary_ground_connected(tiles, generated.start), "all ordinary tiles, including supply, are reachable")
 		var opening := Model.new()
 		opening.start({"fixture": false, "seed": seed_value})
 		_check(not opening.reachable(0).is_empty(), "generated spawn has an opening move after patrol")
 	_check(contours.size() > 80, "contours vary between seeds")
+	_check(tunnel_counts.has_all([Layout.TUNNEL, Layout.TUNNEL_LR, Layout.TUNNEL_CROSS]),
+		"all three tunnel types appear across 100 seeds")
+	_check(elevation_counts[Layout.RAMP] > 0 and elevation_counts[Layout.HIGH_TALL] > 0,
+		"ramps and tall highlands appear across 100 seeds")
+	_check(prop_ids.size() == 10, "all ten scene props appear across 100 seeds")
+	print("ELEVATION_GENERATION ramps=%d tall=%d props=%d" % [
+		elevation_counts[Layout.RAMP], elevation_counts[Layout.HIGH_TALL], prop_ids.size()])
+	print("TUNNEL_GENERATION ud=%d lr=%d cross=%d" % [
+		tunnel_counts.get(Layout.TUNNEL, 0), tunnel_counts.get(Layout.TUNNEL_LR, 0),
+		tunnel_counts.get(Layout.TUNNEL_CROSS, 0)])
 
 	var model := Model.new()
 	model.start({"fixture": false, "seed": 45})
@@ -416,6 +478,58 @@ func _ammo_defeat() -> void:
 	model.phase = "plan"
 	_check(model.execute() and model.phase == "lost" and model.state.reason.contains("弹丸耗尽"), "used supply cannot prevent ammo defeat")
 
+func _tunnel_directions() -> void:
+	var model := Model.new()
+	model.start({"terrain": 0})
+	model.state.enemies.clear()
+	model.move_hand = ["cross", "sprint"]
+	var center := Vector2i(3, 3)
+	var tiles := {}
+	for direction: Vector2i in Layout.DIRECTIONS:
+		tiles[center + direction] = Layout.DECK
+	model.layout = {"size": Vector2i(7, 7), "tiles": tiles, "ring": true}
+
+	var open_sides := {
+		Layout.TUNNEL: [Vector2i.UP, Vector2i.DOWN],
+		Layout.TUNNEL_LR: [Vector2i.LEFT, Vector2i.RIGHT],
+		Layout.TUNNEL_CROSS: Layout.DIRECTIONS,
+	}
+	for kind: int in open_sides:
+		tiles[center] = kind
+		for direction: Vector2i in Layout.DIRECTIONS:
+			var approach := center + direction
+			var allowed: bool = direction in open_sides[kind]
+			model.state.cell = approach
+			model.config.terrain = 0
+			_check(model.reachable(0).has(center) == allowed, "cross card enters only via tunnel opening")
+			_check(not model.reachable(1).has(center), "ordinary card cannot enter tunnel")
+			model.config.terrain = 1
+			_check(not model.reachable(0).has(center), "highland configuration cannot enter tunnel")
+			model.state.cell = center
+			model.config.terrain = 0
+			_check(model.reachable(1).has(approach) == allowed, "ordinary card exits only via tunnel opening")
+
+	model.state.cell = center + Vector2i.LEFT
+	_check(model.reachable(0).get(center + Vector2i.UP, -1) == 2, "cross tunnel permits a perpendicular turn")
+	var reserve := [{"unit": model.state, "move_deck": ["cross"], "move_hand": [], "move_discard": []}]
+	var tile_at := func(cell: Vector2i) -> int: return tiles.get(cell, Layout.BOUNDARY)
+	var unoccupied := func(_cell_position: Vector2i) -> bool: return false
+	var supply := center + Vector2i.UP
+	tiles[supply] = Layout.SUPPLY
+	_check(Model.AmmoDefeat.can_reach_supply(reserve, supply, tile_at, [0], unoccupied),
+		"ammo reachability can turn in four-way tunnel")
+	tiles[center] = Layout.TUNNEL_LR
+	_check(not Model.AmmoDefeat.can_reach_supply(reserve, supply, tile_at, [0], unoccupied),
+		"ammo reachability cannot exit through a solid side wall")
+	supply = center + Vector2i.RIGHT
+	tiles[supply] = Layout.SUPPLY
+	_check(Model.AmmoDefeat.can_reach_supply(reserve, supply, tile_at, [0], unoccupied),
+		"ammo reachability accepts aligned horizontal tunnel")
+	tiles[center] = Layout.TUNNEL
+	_check(not Model.AmmoDefeat.can_reach_supply(reserve, supply, tile_at, [0], unoccupied),
+		"ammo reachability cannot enter through a solid side wall")
+
+
 func _test() -> void:
 	_wall_visibility()
 	_generated_layout_and_fog()
@@ -425,6 +539,7 @@ func _test() -> void:
 	var locations := _five_floor_layouts()
 	_five_floor_route()
 	_ammo_defeat()
+	_tunnel_directions()
 	_play(false)
 	_play(true)
 	var model := Model.new()

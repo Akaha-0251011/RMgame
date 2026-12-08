@@ -405,7 +405,7 @@ func reachable(index: int) -> Dictionary:
 			if seen.has(next) or enemy_at(next) >= 0 or ally_at(next) >= 0:
 				continue
 			var spec: int = config.get("terrain", 0) if active_unit == 0 else 1
-			if not Layout.passable(tile_at(next), id == "cross", spec):
+			if not Layout.can_step(tile_at(cell), tile_at(next), direction, id == "cross", spec):
 				continue
 			seen[next] = steps + 1
 			results[next] = steps + 1

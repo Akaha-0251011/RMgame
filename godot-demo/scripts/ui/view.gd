@@ -21,22 +21,17 @@ const ArenaArt := preload("res://scripts/ui/arena_art.gd")
 const RobotPresentation := preload("res://scripts/ui/robot_presentation.gd")
 const BattleEffects := preload("res://scripts/ui/battle_effects.gd")
 const StatusFx := preload("res://scripts/ui/status_fx.gd")
-const ArenaMap := preload("res://scripts/ui/arena_texture.gd")
-const TunnelArt := preload("res://scripts/ui/tunnel_art.gd")
+const LeagueCamera := preload("res://scripts/ui/league_camera.gd")
 const MatchResult := preload("res://scripts/ui/match_result.gd")
 const ButtonArt := preload("res://scripts/ui/button_art.gd")
 const Typeface := preload("res://scripts/ui/typeface.gd")
 
-const ORIGIN := Vector2(40.0, 104.0)
-const CELL := 64.0
 const BATTLE_ORIGIN := Vector2(286.0, 132.0)
 const BATTLE_CELL := 76.0
-const PRACTICE_CELL := 108.0
-const PREP_ROUTE_ORIGIN := Vector2(24.0, 88.0)
-const PREP_ROUTE_CELL := 76.0
 const PANEL_LEFT := 672.0
 const PANEL_CONTENT := 464.0
 const LOG_PAGE_SIZE := 10
+const LOG_PANEL := Rect2(935, 116, 226, 516)
 const VOLUME_LABELS := {"master": "总音量", "music": "背景音乐（BGM）", "sfx": "音效"}
 
 const C_BG := Color("#0a1120")
@@ -54,49 +49,58 @@ const PREP_TYPES := ["infantry", "sentry", "heavy"]
 const PRIMARY_BUTTONS := ["prep_start", "deploy_confirm", "sentry_follow", "sentry_auto", "end_buy",
 	"end_move", "resolve", "lesson_confirm", "field_menu", "field_standard", "restart"]
 
-static func _cell_size(area: Rect2i, prep_route: bool) -> float:
-	if prep_route:
-		return PREP_ROUTE_CELL
-	return BATTLE_CELL if area == Tutorial.FULL_BOARD else PRACTICE_CELL
+static var league_camera := LeagueCamera.new()
+static var edge_feather_material: ShaderMaterial
 
-static func _board_origin(area: Rect2i, prep_route: bool) -> Vector2:
-	if prep_route:
-		return PREP_ROUTE_ORIGIN
-	var size := _cell_size(area, false)
-	var center := BATTLE_ORIGIN + Vector2.ONE * BATTLE_CELL * Board.SIZE * 0.5
-	return center - (Vector2(area.position) + Vector2(area.size) * 0.5) * size
+
+static func stage_material() -> ShaderMaterial:
+	if edge_feather_material == null:
+		var shader := Shader.new()
+		shader.code = """
+			shader_type canvas_item;
+			uniform vec4 gutter : source_color;
+			void fragment() {
+				vec2 pixels = min(UV, vec2(1.0) - UV) / TEXTURE_PIXEL_SIZE;
+				vec3 stage = max(texture(TEXTURE, UV).rgb, gutter.rgb);
+				COLOR = vec4(mix(gutter.rgb, stage, smoothstep(0.0, 28.0, min(pixels.x, pixels.y))), 1.0);
+			}
+		"""
+		edge_feather_material = ShaderMaterial.new()
+		edge_feather_material.shader = shader
+		edge_feather_material.set_shader_parameter("gutter", C_BG)
+	return edge_feather_material
+
 
 static func cell_at(p: Vector2, area: Rect2i, prep_route: bool = false) -> Vector2i:
-	var cell := Vector2i(_grid_point(p, area, prep_route).floor())
-	return cell if area.has_point(cell) else Vector2i(-1, -1)
+	return league_camera.cell_at(p, area, prep_route)
 
-static func _grid_point(p: Vector2, area: Rect2i, prep_route: bool) -> Vector2:
-	return (p - _board_origin(area, prep_route)) / _cell_size(area, prep_route)
 
 static func board_center(cell: Vector2i, area: Rect2i, prep_route: bool = false) -> Vector2:
-	var size := _cell_size(area, prep_route)
-	return _board_origin(area, prep_route) + (Vector2(cell) + Vector2.ONE * (0.5 - 1.0 / CELL)) * size
+	return league_camera.project(LeagueCamera.surface(cell), area, prep_route)
+
 
 static func route_cells(from: Vector2, to: Vector2, area: Rect2i, prep_route: bool) -> Array[Vector2i]:
-	var cells: Array[Vector2i] = []
-	var start := _grid_point(from, area, prep_route)
-	var finish := _grid_point(to, area, prep_route)
-	var cell := Vector2i(start.floor())
-	var target := Vector2i(finish.floor())
-	var travel := finish - start
-	var step := Vector2i(int(signf(travel.x)), int(signf(travel.y)))
-	while cell != target and cells.size() < 128:
-		var boundary_x := float(cell.x + int(step.x > 0))
-		var boundary_y := float(cell.y + int(step.y > 0))
-		var time_x := INF if cell.x == target.x else (boundary_x - start.x) / travel.x
-		var time_y := INF if cell.y == target.y else (boundary_y - start.y) / travel.y
-		# At a shared corner, take the horizontal step first.
-		if time_x <= time_y:
-			cell.x += step.x
-		else:
-			cell.y += step.y
-		cells.append(cell)
-	return cells
+	return league_camera.route_cells(from, to, area, prep_route)
+
+
+static func _project(point: Vector3, s: Dictionary) -> Vector2:
+	return league_camera.project(point, s["board_area"], s["prep_route_edit"])
+
+
+static func _project_cell(cell: Vector2i, s: Dictionary, lift := 0.0) -> Vector2:
+	return _project(LeagueCamera.surface(cell, lift), s)
+
+
+static func _action_anchor(cell: Vector2i, s: Dictionary) -> Vector2:
+	var safe := league_camera.view_rect(false).grow(-69)
+	return _project_cell(cell, s).clamp(safe.position, safe.end)
+
+
+static func _tile_outline(cv: CanvasItem, polygon: PackedVector2Array, ink: Color, width: float) -> void:
+	var loop := polygon.duplicate()
+	loop.append(polygon[0])
+	cv.draw_polyline(loop, ink, width, true)
+
 
 static func log_page_count(s: Dictionary) -> int:
 	return maxi(1, ceili(float(s["logs"].size()) / LOG_PAGE_SIZE))
@@ -258,14 +262,18 @@ static func buttons(s: Dictionary) -> Array:
 	var b := [_icon_button(Vector2(60, 709), "收起战报" if s["log_open"] else "战报", "toggle_log", "log", true, s["log_open"])]
 	if s["log_open"]:
 		var page := mini(int(s["log_page"]), log_page_count(s) - 1)
-		b.append(_icon_button(Vector2(702, 428), "较新", "log_newer", "left", page > 0))
-		b.append(_icon_button(Vector2(1106, 428), "较早", "log_older", "right", page < log_page_count(s) - 1))
+		b.append(_icon_button(Vector2(971, 601), "较新", "log_newer", "left", page > 0))
+		b.append(_icon_button(Vector2(1126, 601), "较早", "log_older", "right", page < log_page_count(s) - 1))
 		return b
 	if s["match_mode"] == "showcase":
 		b.append(_btn(Rect2(26, 654, 145, 32), "结束观战", "main_menu"))
 		return b
 	var st: Dictionary = s["st"]
 	var training: bool = not s["lesson"].is_empty()
+	if not training and s["phase"] in ["buy", "move", "interact", "resolve"]:
+		for i in 4:
+			b.append(_btn(Rect2(27 + 57 * (i % 2), 592 + 31 * floori(i * 0.5), 52, 26), ["左旋", "右旋", "视角", "复位"][i],
+				["camera_left", "camera_right", "camera_preset", "camera_reset"][i]))
 	var buying_practice: bool = s["lesson"] == "economy"
 	if training:
 		b.append_array(_lesson_buttons(s))
@@ -301,11 +309,15 @@ static func _unit_actions(s: Dictionary) -> Array:
 	var unit := selected_unit(s)
 	if unit.is_empty():
 		return []
-	var center := board_center(unit["cell"], s["board_area"])
+	var center := _action_anchor(unit["cell"], s)
+	# Standard orders use the side gutter so a neighboring mech remains clickable
+	# at every orbit angle. The tutorial keeps its contextual action ring.
+	var attack_at := Vector2(951, 535) if s["lesson"].is_empty() else center + Vector2(-40, -33)
+	var evade_at := Vector2(1001, 535) if s["lesson"].is_empty() else center + Vector2(40, -33)
 	if unit["type"] == "sentry":
 		return [
-			_icon_button(center + Vector2(-40, -33), "哨兵自动攻击", "attack_mode", "attack", false),
-			_icon_button(center + Vector2(40, -33), "哨兵自动规避", "lesson_evade", "shield", false),
+			_icon_button(attack_at, "哨兵自动攻击", "attack_mode", "attack", false),
+			_icon_button(evade_at, "哨兵自动规避", "lesson_evade", "shield", false),
 		]
 	var order: Dictionary = s["drafts"].get(s["selected"], {})
 	var count: int = order.get("count", 0)
@@ -316,26 +328,27 @@ static func _unit_actions(s: Dictionary) -> Array:
 		attack_label = "过热 · 本轮停火"
 	elif capacity == 0 and unit["ammo"] == 0:
 		attack_label = "弹药耗尽"
-	var result := [_icon_button(center + Vector2(-40, -33), attack_label, "attack_mode", "attack", capacity > 0, s["aiming"] or count > 0)]
+	var result := [_icon_button(attack_at, attack_label, "attack_mode", "attack", capacity > 0, s["aiming"] or count > 0)]
 	var can_show_evade: bool = s["lesson"] in ["", "final_battle", "combat"] or (s["lesson"] == "reactor" and s["assessment_stage"] == 1)
 	if can_show_evade and not Tutorial.is_blind_lesson(s["lesson"], s["assessment_stage"]):
 		var available := Orders.can_evade(unit, s["st"])
 		var cost: int = s["st"]["evadeCost"]
 		var label := "规避 · −%d 功率" % cost if unit["power"] >= cost else "功率不足 · 需 %d" % cost
-		result.append(_icon_button(center + Vector2(40, -33), "取消规避" if guarding else label, "lesson_evade", "shield", guarding or available, guarding))
+		result.append(_icon_button(evade_at, "取消规避" if guarding else label, "lesson_evade", "shield", guarding or available, guarding))
 	var lower := 36.0 if unit["cell"].y == Board.SIZE - 1 else 49.0
+	var extra_at := Vector2(1051, 535) if s["lesson"].is_empty() else center + Vector2(0, lower)
 	if not order.is_empty():
-		result.append(_icon_button(center + Vector2(0, lower), "撤销指令", "lesson_cancel", "undo"))
+		result.append(_icon_button(extra_at, "撤销指令", "lesson_cancel", "undo"))
 	if s["lesson"].is_empty() and Units.can_assemble(unit) and order.is_empty():
-		result.append(_icon_button(center + Vector2(0, lower), "装配发射机构", "assemble_heavy", "assemble"))
+		result.append(_icon_button(extra_at, "装配发射机构", "assemble_heavy", "assemble"))
 	elif s["lesson"].is_empty() and unit.get("assembly_failed", false) and order.is_empty():
-		result.append(_icon_button(center + Vector2(0, lower), "装配失败 · 下回合可重试", "assemble_heavy", "assemble", false))
+		result.append(_icon_button(extra_at, "装配失败 · 下回合可重试", "assemble_heavy", "assemble", false))
 	return result
 
 static func _target_actions(s: Dictionary) -> Array:
 	var preview: Dictionary = s["attack_preview"]
 	var cell: Vector2i = preview["cell"]
-	var center := board_center(cell, s["board_area"])
+	var center := _action_anchor(cell, s)
 	var capacity := Combat.shot_capacity(selected_unit(s), s["st"])
 	var available: bool = not preview["fixed"] and preview["count"] < capacity
 	var bottom: int = s["board_area"].end.y - 1
@@ -399,8 +412,6 @@ static func selected_unit(s: Dictionary) -> Dictionary:
 # ---------------------------------------------------------------- 绘制
 
 static func draw_all(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentation]) -> void:
-	cv.draw_rect(Rect2(Vector2.ZERO, cv.get_viewport_rect().size), C_BG, true)
-	_draw_chrome(cv)
 	if s["phase"] == "spec":
 		_draw_prep(cv, s, pieces)
 		return
@@ -423,17 +434,6 @@ static func draw_all(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentat
 		_draw_buttons(cv, s)
 		return
 	_draw_battle_hud(cv, s)
-	var scale := _cell_size(s["board_area"], false) / CELL
-	var board_transform := Transform2D(0.0, Vector2.ONE * scale, 0.0, _board_origin(s["board_area"], false) - ORIGIN * scale)
-	cv.draw_set_transform_matrix(board_transform)
-	_draw_board(cv, s)
-	_draw_lesson_focus(cv, s)
-	var muzzles := _draw_units(cv, s, pieces, board_transform)
-	_draw_tracers(cv, s, board_transform, muzzles)
-	_draw_tunnel_roofs(cv, s)
-	_draw_control_zones(cv, s)
-	cv.draw_set_transform(Vector2.ZERO)
-	_draw_damage_numbers(cv, s)
 	if s["match_mode"] != "":
 		var label: String = "AI 对局 · 观战" if s["match_mode"] == "showcase" else "实战 · " + AI.LEVELS[s["ai_level"]]
 		_text(cv, Vector2(27, 41), label, 16, C_TEXT)
@@ -442,29 +442,52 @@ static func draw_all(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentat
 	if not s["lesson"].is_empty():
 		_draw_lesson_brief(cv, s)
 	if s["phase"] == "interact" and not s["log_open"]:
+		var unit := selected_unit(s)
+		if s["aiming"] and not unit.is_empty() and Board.terrain(unit["cell"]) == "tunnel":
+			_center(cv, Rect2(931, 558, 214, 32), "隧道内仅瞄准正前方", 14, C_GOLD)
+	elif s["phase"] == "over" and not s["log_open"] and s["result_elapsed"] >= 0.0:
+		MatchResult.draw(cv, s)
+	if s["log_open"]:
+		cv.draw_rect(LOG_PANEL, C_PANEL)
+		cv.draw_rect(LOG_PANEL, C_LINE, false)
+		_draw_battle_log(cv, s)
+	elif s["toast_t"] > 0.0 and (s["toast_is_error"] or s["phase"] == "terrain"):
+		_text(cv, Vector2(927, 493), s["toast"], 13, C_GOLD, 229)
+	_draw_qte(cv, s)
+	_draw_buttons(cv, s)
+
+static func draw_battlefield(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentation]) -> void:
+	_draw_board(cv, s)
+	var unit := selected_unit(s)
+	if s["grid_focus"] and not unit.is_empty() and s["board_area"].has_point(unit["cell"]):
+		var tile := league_camera.cell_polygon(unit["cell"], s["board_area"], s["prep_route_edit"], 0.07)
+		_tile_outline(cv, tile, Color("#102236"), 4.0)
+		_tile_outline(cv, tile, C_GOLD if s["phase"] == "interact" else Color("#57cfff"), 2.0)
+	if s["prep_route_edit"]:
+		var drag: Dictionary = s["board_drag"]
+		for cell: Vector2i in drag.get("allowed", []):
+			var poly := league_camera.cell_polygon(cell, s["board_area"], true, 0.07)
+			var highlight: bool = cell == drag["cell"]
+			cv.draw_colored_polygon(poly, Color(C_OK, 0.32 if highlight else 0.14))
+			_tile_outline(cv, poly, Color(C_OK, 0.92 if highlight else 0.58), 1.5)
+	else:
+		_draw_lesson_focus(cv, s)
+	var muzzles := _draw_units(cv, s, pieces)
+	_draw_tracers(cv, s, muzzles)
+	_draw_control_zones(cv, s)
+	_draw_damage_numbers(cv, s)
+	if s["phase"] == "interact" and not s["log_open"]:
 		_draw_confirmed_attacks(cv, s)
 		if not s["attack_preview"].is_empty():
 			_draw_target_picker(cv, s)
 		elif s["aiming"]:
 			var pointer: Vector2 = s["pointer"]
 			var cell := cell_at(pointer, s["board_area"])
-			var unit := selected_unit(s)
 			var valid: bool = not unit.is_empty() and cell != unit["cell"] and Vision.in_range(unit, cell)
 			_draw_reticle(cv, pointer, C_GOLD if valid else Color("#b78085"))
-			if not unit.is_empty() and Board.terrain(unit["cell"]) == "tunnel":
-				_center(cv, Rect2(931, 558, 214, 32), "隧道内仅瞄准正前方", 14, C_GOLD)
 		else:
 			_draw_order_ring(cv, s)
-	elif s["phase"] == "over" and not s["log_open"] and s["result_elapsed"] >= 0.0:
-		MatchResult.draw(cv, s)
-	if s["log_open"]:
-		cv.draw_rect(Rect2(647, 81, 514, 387), C_PANEL)
-		cv.draw_rect(Rect2(647, 81, 514, 387), C_LINE, false)
-		_draw_battle_log(cv, s)
-	elif s["toast_t"] > 0.0 and (s["toast_is_error"] or s["phase"] == "terrain"):
-		_text(cv, Vector2(927, 493), s["toast"], 13, C_GOLD, 229)
-	_draw_qte(cv, s)
-	_draw_buttons(cv, s)
+
 
 static func volume_track(channel: String) -> Rect2:
 	return Rect2(401, 392 + VOLUME_LABELS.keys().find(channel) * 75, 397, 7)
@@ -564,7 +587,7 @@ static func _draw_control_score(cv: CanvasItem, rect: Rect2, label: String, scor
 		HORIZONTAL_ALIGNMENT_RIGHT if fill_from_right else HORIZONTAL_ALIGNMENT_LEFT, 51, 24, color.lightened(0.35))
 
 static func _draw_squad_card(cv: CanvasItem, rect: Rect2, unit: Dictionary, s: Dictionary, index: int) -> void:
-	var hp := _visual_hp(unit, s)
+	var hp := int(s["piece_fx"].get(unit["id"], {}).get("hp", unit["hp"] if unit["alive"] else 0))
 	var alive := hp > 0
 	var selected: bool = alive and index == s["selected"] and s["grid_focus"]
 	var color := C_ACTION if alive else Color("#8090a3")
@@ -663,9 +686,19 @@ static func _draw_order_ring(cv: CanvasItem, s: Dictionary) -> void:
 	var unit := selected_unit(s)
 	if unit.is_empty():
 		return
-	var center := board_center(unit["cell"], s["board_area"])
-	cv.draw_arc(center, 51.5, 0.0, TAU, 60, Color(C_BG, 0.84), 4.0, true)
-	cv.draw_arc(center, 51.5, 0.0, TAU, 60, Color(C_ACTION, 0.78), 1.4, true)
+	var polygon := _deck_ring(unit["cell"], 0.55, s)
+	cv.draw_polyline(polygon, Color(C_BG, 0.84), 4.0, true)
+	cv.draw_polyline(polygon, Color(C_ACTION, 0.78), 1.4, true)
+
+
+static func _deck_ring(cell: Vector2i, radius: float, s: Dictionary) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var center := LeagueCamera.surface(cell, 0.012)
+	for i in 49:
+		var offset := Vector2.from_angle(TAU * i / 48.0) * radius
+		points.append(_project(center + Vector3(offset.x, 0.0, offset.y), s))
+	return points
+
 
 static func _draw_reticle(cv: CanvasItem, center: Vector2, color: Color) -> void:
 	cv.draw_arc(center, 15, 0.0, TAU, 32, C_BG, 4.0, true)
@@ -677,7 +710,7 @@ static func _draw_reticle(cv: CanvasItem, center: Vector2, color: Color) -> void
 static func _draw_target_picker(cv: CanvasItem, s: Dictionary) -> void:
 	var preview: Dictionary = s["attack_preview"]
 	var center := board_center(preview["cell"], s["board_area"])
-	cv.draw_arc(center, 47, 0.0, TAU, 52, Color(C_GOLD, 0.48), 1.4, true)
+	cv.draw_polyline(_deck_ring(preview["cell"], 0.44, s), Color(C_GOLD, 0.70), 1.4, true)
 	_draw_reticle(cv, center, C_GOLD)
 	var y := -24 if preview["cell"].y == s["board_area"].end.y - 1 else 23
 	var shooter := selected_unit(s)
@@ -708,10 +741,7 @@ static func _draw_confirmed_attacks(cv: CanvasItem, s: Dictionary) -> void:
 			var middle := (a + b) * 0.5
 			var bend := clampf(a.distance_to(b) * 0.27, 30.0, 94.0)
 			var control := middle + normal * bend
-			var area: Rect2i = s["board_area"]
-			var size := _cell_size(area, false)
-			var board := Rect2(_board_origin(area, false) + Vector2(area.position) * size, Vector2(area.size) * size)
-			if not board.has_point(control):
+			if not league_camera.view_rect(false).has_point(control):
 				control = middle - normal * bend
 			a += direction * 28
 			b -= direction * 17
@@ -863,8 +893,8 @@ static func _draw_lesson_focus(cv: CanvasItem, s: Dictionary) -> void:
 			if Tutorial.is_blind_lesson("combat", stage):
 				_mark_cell(cv, s, Board.cell(Tutorial.BLIND_CASES[stage - Tutorial.BLIND_FIRST_STAGE]))
 			else:
-				var threat := _local_center(s["units"][1]["cell"])
-				var recipient := _local_center(s["units"][0]["cell"])
+				var threat := _project_cell(s["units"][1]["cell"], s)
+				var recipient := _project_cell(s["units"][0]["cell"], s)
 				_draw_threat(cv, s, threat, recipient)
 		"roles":
 			if s["phase"] == "interact":
@@ -881,16 +911,14 @@ static func _draw_lesson_focus(cv: CanvasItem, s: Dictionary) -> void:
 			if s["phase"] == "interact":
 				for unit in s["units"]:
 					if unit.get("side") == "enemy" and unit["fired"] > 0:
-						_draw_threat(cv, s, _local_center(unit["cell"]), _local_center(unit["target_cell"]))
-
-static func _local_center(cell: Vector2i) -> Vector2:
-	return ORIGIN + (Vector2(cell) + Vector2.ONE * 0.5) * CELL
+						_draw_threat(cv, s, _project_cell(unit["cell"], s), _project_cell(unit["target_cell"], s))
 
 static func _mark_cell(cv: CanvasItem, s: Dictionary, cell: Vector2i) -> void:
 	var pulse := (1.0 + sin(float(s["guide_time"]) * TAU * 1.3)) * 0.5
-	var rect := Rect2(_local_center(cell) - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL).grow(-3)
-	cv.draw_rect(rect, Color(C_GOLD, lerpf(0.12, 0.24, pulse)))
-	cv.draw_rect(rect, Color(C_GOLD, lerpf(0.65, 1.0, pulse)), false, 2.2)
+	var polygon := league_camera.cell_polygon(cell, s["board_area"], s["prep_route_edit"])
+	cv.draw_colored_polygon(polygon, Color(C_GOLD, lerpf(0.12, 0.24, pulse)))
+	_tile_outline(cv, polygon, Color(C_GOLD, lerpf(0.65, 1.0, pulse)), 2.2)
+
 
 static func _draw_threat(cv: CanvasItem, s: Dictionary, from: Vector2, to: Vector2) -> void:
 	var dir := from.direction_to(to)
@@ -937,68 +965,15 @@ static func _phase_name(p: String) -> String:
 		_: return p
 
 static func _draw_board(cv: CanvasItem, s: Dictionary) -> void:
-	var board := Rect2(ORIGIN, Vector2.ONE * CELL * Board.SIZE)
-	var area: Rect2i = s["board_area"]
-	if area == Tutorial.FULL_BOARD:
-		var texture := ArenaMap.get_map(s["capture_zones"])
-		if texture == null:
-			cv.draw_rect(board, Color("#536b80"))
-		else:
-			cv.draw_texture_rect(texture, board, false)
-		if s["fog"]:
-			ArenaArt.draw_fog(cv, board, s["visible"])
-	else:
-		board = Rect2(ORIGIN + Vector2(area.position) * CELL, Vector2(area.size) * CELL)
-		_draw_practice_tiles(cv, s, board, area)
 	if s["grid_focus"] and not selected_unit(s).is_empty() and s["phase"] in ["deploy", "sentry_setup", "buy", "move", "interact"]:
-		_draw_tactical_grid(cv, s, board)
+		_draw_tactical_grid(cv, s)
 	if s["phase"] == "move":
 		_draw_move_paths(cv, s)
 	if s["phase"] == "sentry_setup" or (s["lesson"] == "roles" and s["phase"] == "interact"):
 		_draw_sentry_path(cv, s)
 
-static func _draw_practice_tiles(cv: CanvasItem, s: Dictionary, board: Rect2, area: Rect2i) -> void:
-	cv.draw_rect(board.grow(6), Color("#101d2e"))
-	cv.draw_rect(board.grow(6), C_LINE, false)
-	for y in range(area.position.y, area.end.y):
-		for x in range(area.position.x, area.end.x):
-			var cell := Vector2i(x, y)
-			var tile := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL)
-			var terrain := Board.terrain(cell)
-			var base := Color("#294056") if (x + y) % 2 == 0 else Color("#263b51")
-			var accent := Color.TRANSPARENT
-			var legend := ""
-			match terrain:
-				"supply_ally":
-					if s["lesson"] in ["economy", "roles"]:
-						accent = C_ACTION
-						legend = "补给"
-				"highland":
-					accent = C_OK if s["lesson"] == "movement" else C_DIM
-					legend = "高地"
-				"workbench":
-					if s["lesson"] == "heavy":
-						accent = C_GOLD
-						legend = "工作台"
-				"tunnel":
-					legend = "隧道"
-					accent = C_DIM
-				"capture":
-					if s["lesson"] == "capture":
-						var zone: Dictionary = s["capture_zones"][Tutorial.CAPTURE_ZONE]
-						accent = C_ALLY if zone["owner"] == "ally" else (C_ENEMY if zone["owner"] == "enemy" else C_DIM)
-			cv.draw_rect(tile, base)
-			if accent.a > 0.0:
-				cv.draw_rect(tile.grow(-2), Color(accent, 0.19))
-				cv.draw_line(tile.position + Vector2(3, 3), tile.position + Vector2(CELL - 3, 3), Color(accent, 0.8), 2.0)
-			if s["fog"] and not s["visible"].has(cell):
-				cv.draw_rect(tile, Color("#080f1c", 0.82))
-			cv.draw_rect(tile, Color(C_DIM, 0.3), false)
-			_text(cv, tile.position + Vector2(5, CELL - 6), Board.cid(cell), 9, C_DIM)
-			if not legend.is_empty():
-				_text(cv, tile.position + Vector2(5, 13), legend, 9, C_TEXT)
 
-static func _draw_tactical_grid(cv: CanvasItem, s: Dictionary, board: Rect2) -> void:
+static func _draw_tactical_grid(cv: CanvasItem, s: Dictionary) -> void:
 	var unit := selected_unit(s)
 	var targeting: bool = s["phase"] == "interact" and unit["type"] != "sentry"
 	if s["match_mode"] == "field":
@@ -1008,38 +983,39 @@ static func _draw_tactical_grid(cv: CanvasItem, s: Dictionary, board: Rect2) -> 
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var cell := Vector2i(x, y)
-			var tile := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL).grow(-2)
+			var polygon := league_camera.cell_polygon(cell, area, s["prep_route_edit"], 0.026)
+			_tile_outline(cv, polygon, Color("#cee8ff", 0.25), 1.0)
 			if targeting and Vision.in_range(unit, cell):
-				cv.draw_rect(tile, Color(C_ACTION, 0.26 if cell == hover else 0.115))
+				cv.draw_colored_polygon(polygon, Color(C_ACTION, 0.30 if cell == hover else 0.16))
 				if cell == hover:
-					cv.draw_rect(tile, Color(C_ACTION, 0.74), false, 1.2)
+					_tile_outline(cv, polygon, Color(C_ACTION, 0.74), 1.2)
 			if s["reach"].has(cell):
-				cv.draw_rect(tile, Color(C_OK, 0.24 if cell == hover else 0.15))
-				cv.draw_circle(tile.get_center(), 3.4, Color(C_OK, 0.9), true, -1, true)
-	if area == Tutorial.FULL_BOARD:
-		for i in range(1, Board.SIZE):
-			var offset := i * CELL
-			cv.draw_line(board.position + Vector2(offset, 0), board.position + Vector2(offset, board.size.y), Color("#d0e2f0", 0.37), 1.0, true)
-			cv.draw_line(board.position + Vector2(0, offset), board.position + Vector2(board.size.x, offset), Color("#d0e2f0", 0.37), 1.0, true)
-		if Board.in_board(hover):
-			_text(cv, ORIGIN + Vector2(hover) * CELL + Vector2(CELL - 25, CELL - 7), Board.cid(hover), 10, Color("#d0e2f0", 0.85))
+				cv.draw_colored_polygon(polygon, Color(C_OK, 0.24 if cell == hover else 0.13))
+				cv.draw_circle(_project_cell(cell, s), 3.0, Color(C_OK, 0.90), true, -1, true)
+			if cell == hover or area != Tutorial.FULL_BOARD:
+				_text(cv, polygon[3] + Vector2(4, -4), Board.cid(cell), 10, Color("#d0e2f0", 0.88))
 
-static func _draw_tunnel_roofs(cv: CanvasItem, s: Dictionary) -> void:
-	if s["board_area"] != Tutorial.FULL_BOARD:
-		return
-	for id: String in Board.TUNNEL:
-		var cell := Board.cell(id)
-		var rect := Rect2(ORIGIN + Vector2(cell) * CELL, Vector2.ONE * CELL)
-		var visible: bool = not s["fog"] or s["visible"].has(cell)
-		TunnelArt.draw_roof(cv, rect, 1.0 if visible else 0.67)
 
 static func _draw_control_zones(cv: CanvasItem, s: Dictionary) -> void:
 	for zone_name: String in s["capture_zones"]:
 		var zone: Dictionary = s["capture_zones"][zone_name]
 		var cells: Array = Board.CAPTURE_ZONES[zone_name]
 		var central := cells.size() > 1
-		var anchor := ORIGIN + Vector2(Board.cell(cells[0])) * CELL
-		var center := anchor + (Vector2.ONE * CELL if central else Vector2(CELL - 16.0, 16.0))
+		var cell := Board.cell(cells[0])
+		if not s["board_area"].has_point(cell):
+			continue
+		var spot := LeagueCamera.surface(cell)
+		if central:
+			spot += Vector3(0.5, 0, 0.5)
+		var center := _project(spot, s)
+		var front := center
+		var edge := 0.85 if central else 0.42
+		for x in [-edge, edge]:
+			for z in [-edge, edge]:
+				var candidate := _project(spot + Vector3(x, 0, z), s)
+				if candidate.y > front.y:
+					front = candidate
+		var pill_center := center.lerp(front, 0.78)
 		var progress: Dictionary = zone["progress"]
 		if s["lesson"] == "capture":
 			var owner: String = {"none": "中立", "ally": "我方控制", "enemy": "敌方控制"}[zone["owner"]]
@@ -1047,13 +1023,17 @@ static func _draw_control_zones(cv: CanvasItem, s: Dictionary) -> void:
 			var tag := Rect2(center + Vector2(-83, -45 if central else -19), Vector2(166, 18))
 			cv.draw_rect(tag, C_BG)
 			_center(cv, tag, score, 10, C_TEXT)
-		var y := 33.0 if central else 36.0
-		cv.draw_rect(Rect2(center + Vector2(-13, y - 2), Vector2(26, 7)), Color("#142536", 0.85))
+		var pill := StyleBoxFlat.new()
+		pill.bg_color = Color("#101b29", 0.95)
+		pill.border_color = Color("#85a9be", 0.78)
+		pill.set_border_width_all(1)
+		pill.set_corner_radius_all(5)
+		cv.draw_style_box(pill, Rect2(pill_center - Vector2(16, 6), Vector2(32, 12)))
 		for side in ["ally", "enemy"]:
 			var x := -11 if side == "ally" else 3
 			var col := C_ACTION if side == "ally" else C_ENEMY.lightened(0.25)
 			for pip in Capture.MAX_PROGRESS:
-				cv.draw_rect(Rect2(center + Vector2(x + pip * 4, y), Vector2(3, 3)), Color(col, 1.0 if pip < progress[side] else 0.28))
+				cv.draw_rect(Rect2(pill_center + Vector2(x + pip * 4, -2), Vector2(3, 4)), Color(col, 1.0 if pip < progress[side] else 0.28))
 
 static func _draw_sentry_path(cv: CanvasItem, s: Dictionary) -> void:
 	if s["sentry_path"].is_empty():
@@ -1070,8 +1050,8 @@ static func _draw_sentry_path(cv: CanvasItem, s: Dictionary) -> void:
 		var color := C_GOLD if returning else Color("#67e8f9")
 		var previous: Vector2i = unit["cell"]
 		for cell in path:
-			var start := ORIGIN + (Vector2(previous) + Vector2(0.5, 0.5)) * CELL
-			var end := ORIGIN + (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
+			var start := _project_cell(previous, s)
+			var end := _project_cell(cell, s)
 			cv.draw_line(start, end, color, 2.5, true)
 			cv.draw_circle(end, 4.0, color)
 			if returning and Board.on_supply("ally", cell):
@@ -1086,59 +1066,51 @@ static func _draw_move_paths(cv: CanvasItem, s: Dictionary) -> void:
 		var base: Color = {"infantry": C_OK, "heavy": Color("#dbb0ff"), "sentry": C_GOLD if unit["weak"] else Color("#67e8f9")}[unit["type"]]
 		for next in s["round_paths"][index]:
 			var color := C_GOLD if Movement.needs_crossing(cell, next) else base
-			var start := ORIGIN + (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
-			var end := ORIGIN + (Vector2(next) + Vector2(0.5, 0.5)) * CELL
+			var start := _project_cell(cell, s)
+			var end := _project_cell(next, s)
 			cv.draw_line(start, end, Color(C_BG, 0.84), 5.0, true)
 			cv.draw_line(start, end, color, 3.0 if index == s["selected"] else 2.0, true)
 			cv.draw_circle(end, 5.0, C_BG, true, -1.0, true)
 			cv.draw_circle(end, 3.4, color, true, -1.0, true)
 			cell = next
 
-static func _visual_hp(unit: Dictionary, s: Dictionary) -> int:
-	return int(s["piece_fx"].get(unit["id"], {}).get("hp", unit["hp"] if unit["alive"] else 0))
-
-static func _draw_units(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentation], board_transform: Transform2D) -> Dictionary:
-	var units: Array = s["units"]
+static func _draw_units(cv: CanvasItem, s: Dictionary, pieces: Array[RobotPresentation]) -> Dictionary:
 	var muzzles := {}
 	var drafting: bool = s["phase"] == "interact"
-	var full_board: bool = s["board_area"] == Tutorial.FULL_BOARD
-	for i in units.size():
-		var unit: Dictionary = units[i]
-		if unit.is_empty() or not s["board_area"].has_point(unit["cell"]):
+	for i in s["units"].size():
+		if not RobotPresentation.on_board(s, i):
 			continue
-		var drag: Dictionary = s["board_drag"]
-		if drag.get("kind") == "deploy" and drag["unit"] == i:
-			continue
-		var hp := _visual_hp(unit, s)
-		var pose: Dictionary = s["motion"].pose(unit)
+		var unit: Dictionary = s["units"][i]
+		var pose := RobotPresentation.board_pose(s, i)
+		var hp: int = pose["hp"]
 		var order: Dictionary = s["drafts"].get(i, {})
-		if hp > 0 and s["phase"] in ["interact", "resolve"] and order.has("cell") and order["cell"] != unit["cell"]:
-			pose["heading"] = Vector2(order["cell"] - unit["cell"]).angle()
-		var cell := Vector2(unit["cell"]) if hp <= 0 else Vector2(pose["cell"])
-		var center := ORIGIN + cell * CELL + Vector2.ONE * (CELL / 2.0 - 1.0)
-		var local_numbers: bool = not s["lesson"].is_empty() or s["phase"] in ["deploy", "sentry_setup"]
+		var anchors: Dictionary = s["stage_anchors"].get(unit["id"], {})
+		var center := _project(anchors.get("body", pose["world"]), s)
+		var local_numbers: bool = not s["lesson"].is_empty()
 		var order_ring_open: bool = (
 			i == s["selected"] and drafting
 			and not s["log_open"] and not s["aiming"] and s["attack_preview"].is_empty()
 		)
 		var options := {
-			"cover": _tunnel_cover(cell) if full_board or hp <= 0 else 0.0,
-			"motion_elapsed": s["motion"].elapsed,
-			"selected": i == s["selected"] and s["grid_focus"],
+			"mode_3d": true,
+			"cover": 0.0,
+			"head": _project(anchors.get("head", pose["world"]), s),
+			"muzzle": _project(anchors.get("muzzle", pose["world"]), s),
 			"clock": s["guide_time"],
 			"show_overheat": s["phase"] != "resolve",
 			"burst": s.get("status_bursts", {}).get(unit["id"], {}),
 			"assembly_flash": s["assembly_flash"],
-			"show_numbers": (local_numbers and not order_ring_open) or (unit["side"] != "ally" and unit["cell"] == s["hover"]),
+			"show_numbers": (local_numbers and not order_ring_open) or unit["cell"] == s["hover"],
 			"waiting_move": s["unplanned_units"].has(i),
 			"evade_draft": drafting and order.get("evade", false),
 			"wreck_label": _wreck_label(unit, s) if hp <= 0 else "",
 		}
 		var reaction: Dictionary = s["piece_fx"].get(unit["id"], {})
-		var muzzle := pieces[i].draw_board(cv, board_transform, center, unit, hp, pose, reaction, options)
+		var muzzle := pieces[i].draw_board(cv, Transform2D.IDENTITY, center, unit, hp, pose, reaction, options)
 		if not unit.has("glyph"):
 			muzzles[unit["id"]] = muzzle
 	return muzzles
+
 
 static func _wreck_label(unit: Dictionary, s: Dictionary) -> String:
 	if s["lesson"].is_empty() and unit["cell"] != s["hover"]:
@@ -1149,18 +1121,13 @@ static func _wreck_label(unit: Dictionary, s: Dictionary) -> String:
 		return "本回合末复活" if wait == 0 else "复活等待 %d" % wait
 	return "阵亡 · 阻路"
 
-static func _tunnel_cover(cell: Vector2) -> float:
-	var distance := 1.0
-	for id: String in Board.TUNNEL:
-		distance = minf(distance, cell.distance_to(Vector2(Board.cell(id))))
-	return 1.0 - smoothstep(0.1, 0.65, distance)
-
-static func _draw_tracers(cv: CanvasItem, s: Dictionary, board_transform: Transform2D, muzzles: Dictionary) -> void:
+static func _draw_tracers(cv: CanvasItem, s: Dictionary, muzzles: Dictionary) -> void:
 	for trace: Dictionary in s["tracers"]:
-		var a := ORIGIN + (Vector2(trace["from"]) + Vector2.ONE * (0.5 - 1.0 / CELL)) * CELL
-		var b := ORIGIN + (Vector2(trace["to"]) + Vector2.ONE * (0.5 - 1.0 / CELL)) * CELL
+		var a := _project_cell(trace["from"], s, 0.27)
+		var b := _project_cell(trace["to"], s, 0.27)
 		var muzzle: Vector2 = muzzles.get(trace.get("unit_id"), a + a.direction_to(b) * 15.0)
-		BattleEffects.pellet(cv, board_transform, trace, a, b, muzzle)
+		BattleEffects.pellet(cv, Transform2D.IDENTITY, trace, a, b, muzzle)
+
 
 static func _draw_damage_numbers(cv: CanvasItem, s: Dictionary) -> void:
 	var area: Rect2i = s["board_area"]
@@ -1172,20 +1139,27 @@ static func _draw_damage_numbers(cv: CanvasItem, s: Dictionary) -> void:
 		var clear_side := 0.0
 		if s["units"].any(func(unit: Dictionary) -> bool: return unit.get("cell") == cell + Vector2i.UP):
 			clear_side = -1.0 if cell.x == area.end.x - 1 else 1.0
-		BattleEffects.damage_number(cv, board_center(cell, area), trace, clear_side)
+		BattleEffects.damage_number(cv, _project_cell(cell, s, 0.42), trace, clear_side)
 
 static func _draw_battle_log(cv: CanvasItem, s: Dictionary) -> void:
 	var pages := log_page_count(s)
 	var page := mini(int(s["log_page"]), pages - 1)
-	_text(cv, Vector2(PANEL_LEFT, 128), "战报", 19, C_GOLD)
-	_text(cv, Vector2(976, 126), "%d / %d　·　%d : %d" % [s["round_no"], Board.MAX_ROUND, s["ctl_ally"], s["ctl_enemy"]], 14, C_TEXT, 160, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(cv, Vector2(949, 145), "战报", 19, C_GOLD)
+	_text(cv, Vector2(995, 144), "%d / %d　·　%d : %d" % [s["round_no"], Board.MAX_ROUND, s["ctl_ally"], s["ctl_enemy"]],
+		12, C_TEXT, 151, HORIZONTAL_ALIGNMENT_RIGHT)
 	var offset := page * LOG_PAGE_SIZE
 	var lines: Array = s["logs"].slice(offset, offset + LOG_PAGE_SIZE)
 	if lines.is_empty():
-		_text(cv, Vector2(PANEL_LEFT, 173), "暂无战报", 14, C_DIM)
+		_text(cv, Vector2(949, 178), "暂无战报", 14, C_DIM)
 	for i in lines.size():
-		_text(cv, Vector2(PANEL_LEFT, 167 + i * 25), "· " + str(lines[i]), 13, C_TEXT, PANEL_CONTENT)
-	_center(cv, Rect2(772, 410, 264, 30), "%d / %d" % [page + 1, pages], 13, C_DIM)
+		var paragraph := TextParagraph.new()
+		paragraph.width = 198.0
+		paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+		paragraph.max_lines_visible = 3
+		paragraph.add_string("· " + str(lines[i]), Typeface.BODY, 12)
+		paragraph.draw(cv.get_canvas_item(), Vector2(949, 157 + i * 41), C_TEXT)
+	_center(cv, Rect2(994, 586, 108, 30), "%d / %d" % [page + 1, pages], 13, C_DIM)
+
 
 static func _draw_qte(cv: CanvasItem, s: Dictionary) -> void:
 	var q: Dictionary = s["qte"]
@@ -1275,7 +1249,8 @@ static func _sentry_setup_lines(s: Dictionary) -> Array:
 		lines.append("标准对局开局 %d 发，哨兵局内不能补弹。" % Catalog.STATS["sentry"]["ammo"])
 	return lines
 
-static func _draw_chrome(cv: CanvasItem) -> void:
+static func draw_background(cv: CanvasItem) -> void:
+	cv.draw_rect(cv.get_viewport_rect(), C_BG)
 	var size := cv.get_viewport_rect().size
 	for x in range(-760, int(size.x), 64):
 		cv.draw_line(Vector2(x, size.y), Vector2(x + 560, 0), Color(C_ALLY, 0.05), 1.0, true)
@@ -1420,28 +1395,7 @@ static func _draw_prep_board(cv: CanvasItem, s: Dictionary, pieces: Array[RobotP
 	var deploying: bool = s["phase"] == "deploy"
 	_text(cv, Vector2(40, 56), "布置初始站位" if deploying else "哨兵开局路线", 30, C_TEXT)
 	_prep_panel(cv, Rect2(652, 88, 504, 608))
-	var board_state := s.duplicate()
-	board_state["fog"] = false
-	var setup_units := []
-	for i in s["units"].size():
-		var unit: Dictionary = s["units"][i]
-		setup_units.append(unit if unit.get("side") == "ally" and (not deploying or s["deployment"].has(i)) else {})
-	board_state["units"] = setup_units
-	var scale := PREP_ROUTE_CELL / CELL
-	var board_transform := Transform2D(0.0, Vector2.ONE * scale, 0.0, PREP_ROUTE_ORIGIN - ORIGIN * scale)
-	cv.draw_set_transform_matrix(board_transform)
-	_draw_board(cv, board_state)
 	var drag: Dictionary = s["board_drag"]
-	if deploying and not drag.is_empty():
-		for cell: Vector2i in drag["allowed"]:
-			var target := Rect2(ORIGIN + Vector2(cell) * CELL + Vector2.ONE * 3, Vector2.ONE * (CELL - 9))
-			var highlight: bool = cell == drag["cell"]
-			cv.draw_rect(target, Color(C_OK, 0.32 if highlight else 0.14))
-			cv.draw_rect(target, Color(C_OK, 0.92 if highlight else 0.58), false, 1.5)
-	_draw_units(cv, board_state, pieces, board_transform)
-	_draw_tunnel_roofs(cv, board_state)
-	_draw_control_zones(cv, board_state)
-	cv.draw_set_transform(Vector2.ZERO)
 	var lines := []
 	if deploying:
 		lines = ["从右侧工作区拖动棋子到己方补给区。", "部署全部三台后确认站位。"]

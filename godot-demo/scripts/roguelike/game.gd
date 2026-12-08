@@ -52,10 +52,13 @@ var pointer := Vector2.ZERO
 var press_point := Vector2.ZERO
 const BattleHud = preload("res://scripts/roguelike/battle_hud.gd")
 const Camera = preload("res://scripts/roguelike/battle_camera.gd")
+const BattleStage = preload("res://scripts/roguelike/battle_stage_3d.gd")
 const Maps = preload("res://scripts/roguelike/exploration_map.gd")
 var camera = Camera.new()
 var world_clip: Control
 var world_canvas: Node2D
+var stage: TextureRect
+var orbit_button := MOUSE_BUTTON_NONE
 var minimap_button: Button
 var map_open := false
 var hand_open := false
@@ -76,6 +79,8 @@ func _ready() -> void:
 	add_child(world_clip)
 	world_clip.position = Camera.CLIP.position
 	world_clip.size = Camera.CLIP.size
+	stage = BattleStage.new()
+	world_clip.add_child(stage)
 	world_canvas = Node2D.new()
 	world_canvas.position = -Camera.CLIP.position
 	world_clip.add_child(world_canvas)
@@ -179,9 +184,9 @@ func _refresh() -> void:
 	var in_battle: bool = run.phase in ["move", "plan", "upgrade"]
 	world_clip.visible = in_battle
 	if in_battle:
-		var previous_origin: Vector2 = camera.origin
-		camera.follow(run)
-		if previous_origin != camera.origin:
+		var previous_focus: Vector3 = camera.focus
+		stage.sync(run, camera)
+		if previous_focus != camera.focus:
 			hover = Vector2i(-1, -1)
 		world_canvas.queue_redraw()
 	else:
@@ -227,6 +232,10 @@ func _start() -> void:
 	_refresh()
 
 func _battle_controls() -> void:
+	_button(_camera_button_rect(0), "左旋", _camera_command.bind(KEY_Q), false, false, 14).tooltip_text = "左旋（Q），右键拖动也可自由调视角"
+	_button(_camera_button_rect(1), "右旋", _camera_command.bind(KEY_E), false, false, 14).tooltip_text = "右旋（E），右键拖动也可自由调视角"
+	_button(_camera_button_rect(2), "视角", _camera_command.bind(KEY_V), false, false, 14).tooltip_text = "切换视角（V），右键拖动也可自由调视角"
+	_button(_camera_button_rect(3), "复位", _camera_command.bind(KEY_R), false, false, 14).tooltip_text = "恢复默认镜头（R），中键拖动可平移"
 	minimap_button = _button(Maps.MINI, "", _toggle_map)
 	minimap_button.accessibility_name = "打开本层地图"
 	minimap_button.tooltip_text = "大地图（M）"
@@ -280,6 +289,7 @@ func _aiming() -> bool:
 
 func _toggle_map() -> void:
 	map_open = not map_open
+	orbit_button = MOUSE_BUTTON_NONE
 	popup = ""
 	_clear_pointer()
 	_refresh()
@@ -354,6 +364,7 @@ func _clear_pointer() -> void:
 	dragging = false
 
 func _abort_card_pointer() -> void:
+	orbit_button = MOUSE_BUTTON_NONE
 	if pressed_card >= 0:
 		_clear_pointer()
 		_refresh_card_art()
@@ -370,14 +381,9 @@ func _input(event: InputEvent) -> void:
 			_toggle_map()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseButton and event.pressed and not run.fixture and not dragging:
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and Camera.VIEW.has_point(event.position):
-			var amount := 0.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -0.15
-			camera.zoom = clampf(camera.zoom + amount, Camera.MIN_ZOOM, Camera.MAX_ZOOM)
-			hover = Vector2i(-1, -1)
-			_refresh()
-			get_viewport().set_input_as_handled()
-			return
+	if pressed_card < 0 and _camera_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_cancel"):
 		if pressed_card >= 0:
 			_clear_pointer()
@@ -647,6 +653,62 @@ func _gui_input(event: InputEvent) -> void:
 func _grid_cell(at: Vector2) -> Vector2i:
 	var cell: Vector2i = camera.cell_at(at)
 	return cell if run.has_map_cell(cell) else Vector2i(-1, -1)
+
+
+func _camera_button_rect(index: int) -> Rect2:
+	return Rect2(14, 540 + index * 39, 52, 34)
+
+
+func _camera_command(key: Key) -> bool:
+	match key:
+		KEY_Q: camera.rotate_by(-30, 0)
+		KEY_E: camera.rotate_by(30, 0)
+		KEY_BRACKETLEFT, KEY_Z: camera.rotate_by(0, -8)
+		KEY_BRACKETRIGHT, KEY_X: camera.rotate_by(0, 8)
+		KEY_V: camera.next_preset()
+		KEY_R: camera.reset()
+		KEY_W: camera.pan_by(Vector2(0, -0.65))
+		KEY_S: camera.pan_by(Vector2(0, 0.65))
+		KEY_A: camera.pan_by(Vector2(-0.65, 0))
+		KEY_D: camera.pan_by(Vector2(0.65, 0))
+		_: return false
+	_refresh_camera()
+	return true
+
+
+func _refresh_camera() -> void:
+	camera.follow(run)
+	stage.refresh_view()
+	hover = Vector2i(-1, -1)
+	world_canvas.queue_redraw()
+	queue_redraw()
+
+
+func _camera_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo:
+		return _camera_command(event.keycode)
+	if event is InputEventMouseMotion and orbit_button != MOUSE_BUTTON_NONE:
+		if orbit_button == MOUSE_BUTTON_RIGHT:
+			camera.rotate_by(event.relative.x * 0.34, -event.relative.y * 0.25)
+		else:
+			camera.pan_by(-event.relative * 0.018 / camera.zoom)
+		_refresh_camera()
+		return true
+	if event is InputEventMouseButton:
+		if not event.pressed and event.button_index == orbit_button:
+			orbit_button = MOUSE_BUTTON_NONE
+			return true
+		if not event.pressed or not Camera.VIEW.has_point(event.position):
+			return false
+		if event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			orbit_button = event.button_index
+			return true
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var amount := 0.15 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -0.15
+			camera.zoom = clampf(camera.zoom + amount, Camera.MIN_ZOOM, Camera.MAX_ZOOM)
+			_refresh_camera()
+			return true
+	return false
 
 
 func _cancel() -> void:

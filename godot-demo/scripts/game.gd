@@ -38,11 +38,23 @@ const StatusFx := preload("res://scripts/ui/status_fx.gd")
 const FlowTransition := preload("res://scripts/ui/flow_transition.gd")
 const MatchMusic := preload("res://scripts/audio/match_music.gd")
 const BattleAudio := preload("res://scripts/audio/battle_audio.gd")
-const ArenaTextures := preload("res://scripts/ui/arena_texture.gd")
+const LeagueStage := preload("res://scripts/ui/league_stage_3d.gd")
+const LeagueCamera := View.LeagueCamera
 const ModuleTest := preload("res://tests/module_test.gd")
 
 var st: Dictionary = Settings.fresh()
 var robot_presentations: Array[RobotPresentation] = []
+var league_stage: LeagueStage
+var stage_texture: Texture2D
+var _board_clip: Control
+var _stage_image: TextureRect
+var _board_overlay: Node2D
+var _hud: Node2D
+var _league_frame: Dictionary = {}
+var _camera_button := MOUSE_BUTTON_NONE
+var _camera_press := Vector2.ZERO
+var _camera_last := Vector2.ZERO
+var _orbit_dragging := false
 @onready var robot_layer: Node = $RobotPresentations
 var units: Array = []
 var logs: Array = []
@@ -157,9 +169,8 @@ func _ready() -> void:
 	elif not autoplay:
 		phase = "menu"
 	flow_enabled = DisplayServer.get_name() != "headless" and not autoplay and preview_mode.is_empty() and sim_games == 0
-	if flow_enabled:
-		ArenaTextures.warm()
 	if DisplayServer.get_name() != "headless":
+		_setup_league_view()
 		_load_preferences()
 		match_music = MatchMusic.new()
 		add_child(match_music)
@@ -221,6 +232,9 @@ func _update_volume_at(point: Vector2) -> void:
 # ---------------------------------------------------------------- 状态
 
 func new_game() -> void:
+	View.league_camera.reset()
+	View.league_camera.lesson_panel = false
+	_camera_button = MOUSE_BUTTON_NONE
 	motion.clear()
 	audible_evaders.clear()
 	status_bursts.clear()
@@ -303,7 +317,8 @@ func snapshot() -> Dictionary:
 	return {
 		"st": st, "units": shown_units, "logs": shown_logs, "capture_zones": capture_zones,
 		"log_open": log_open, "log_page": log_page,
-		"phase": phase, "board_area": _board_area(), "guide_time": Time.get_ticks_msec() / 1000.0, "round_no": round_no, "ctl_ally": ctl_ally, "ctl_enemy": ctl_enemy,
+		"phase": phase, "board_area": _board_area(), "stage_texture": stage_texture,
+		"stage_anchors": league_stage.anchors if league_stage != null else {}, "guide_time": Time.get_ticks_msec() / 1000.0, "round_no": round_no, "ctl_ally": ctl_ally, "ctl_enemy": ctl_enemy,
 		"fullscreen": _is_fullscreen(),
 		"volume_levels": volume_levels, "volume_channel": volume_channel,
 		"gold": gold, "enemy_gold": enemy_gold if auto_mode else null, "selected": selected, "aiming": aiming, "reach": reach, "hover": hover,
@@ -334,6 +349,8 @@ func snapshot() -> Dictionary:
 	}
 
 func _start_lesson(id: String, stage: int = 0) -> void:
+	View.league_camera.reset()
+	_camera_button = MOUSE_BUTTON_NONE
 	if id != "combat" or lesson != id:
 		previous_result = ""
 	elif not lesson_result.is_empty():
@@ -341,6 +358,7 @@ func _start_lesson(id: String, stage: int = 0) -> void:
 	lesson_result = ""
 	new_game()
 	lesson = id
+	View.league_camera.lesson_panel = not lesson.is_empty()
 	assessment_stage = stage
 	auto_mode = false
 	if lesson not in ["capture", "final_battle"]:
@@ -409,6 +427,7 @@ func _lesson_ready() -> bool:
 	return false
 
 func _finish_lesson(passed: bool = true) -> void:
+	View.league_camera.lesson_panel = not lesson.is_empty()
 	phase = "lesson_done"
 	aiming = false
 	attack_preview.clear()
@@ -1312,6 +1331,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_select(-1)
 			queue_redraw()
 			return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and not board_drag.is_empty():
+		_finish_board_drag(true)
+		return
+	if _camera_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion:
 		if phase == "settings" and volume_pointer == -1 and not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
 			_release_pointer(event.position, -1, true)
@@ -1319,13 +1344,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_finish_board_drag(true)
 		else:
 			_move_pointer(event.position, -1)
-		return
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and not board_drag.is_empty():
-		_finish_board_drag(true)
-		return
-	if phase == "interact" and selected != -1 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		if not log_open:
-			_plan_grid_attack(View.cell_at(event.position, _board_area(), prep_route_edit))
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -1358,6 +1376,69 @@ func _unhandled_input(event: InputEvent) -> void:
 					"buy": _on_button("lesson_done" if lesson == "economy" else "end_buy")
 					"move": _on_button("end_move")
 					"interact": _on_button("resolve" if lesson.is_empty() else "lesson_confirm")
+
+func _camera_enabled() -> bool:
+	return not prep_route_edit and not log_open and board_drag.is_empty() \
+		and phase in ["buy", "move", "interact", "resolve", "enemy", "lesson_done"]
+
+
+func _camera_input(event: InputEvent) -> bool:
+	if not _camera_enabled():
+		_camera_button = MOUSE_BUTTON_NONE
+		return false
+	var camera := View.league_camera
+	if event is InputEventMouseButton:
+		var button: MouseButton = event.button_index
+		var inside := camera.view_rect(false).has_point(event.position)
+		if event.pressed and inside and button in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			camera.zoom_by(0.10 if button == MOUSE_BUTTON_WHEEL_UP else -0.10)
+		elif button in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+			if event.pressed and inside and _camera_button == MOUSE_BUTTON_NONE:
+				_camera_button = button
+				_camera_press = event.position
+				_camera_last = event.position
+				_orbit_dragging = false
+			elif not event.pressed and button == _camera_button:
+				_camera_button = MOUSE_BUTTON_NONE
+				if button == MOUSE_BUTTON_RIGHT and not _orbit_dragging and inside \
+						and _camera_press.distance_to(event.position) <= 5.0 and phase == "interact" and selected != -1:
+					_plan_grid_attack(View.cell_at(event.position, _board_area()))
+			else:
+				return false
+		else:
+			return false
+	elif event is InputEventMouseMotion and _camera_button != MOUSE_BUTTON_NONE:
+		var delta: Vector2 = event.position - _camera_last
+		if _camera_button == MOUSE_BUTTON_MIDDLE:
+			camera.pan_by(-delta * 0.017 / camera.zoom)
+		else:
+			if not _orbit_dragging and event.position.distance_to(_camera_press) > 5.0:
+				_orbit_dragging = true
+				delta = event.position - _camera_press
+			if _orbit_dragging:
+				camera.rotate_by(-delta.x * 0.32, delta.y * 0.25)
+		_camera_last = event.position
+	elif event is InputEventKey and event.pressed and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+		match event.keycode:
+			KEY_W: camera.pan_by(Vector2(0, -0.32))
+			KEY_A: camera.pan_by(Vector2(-0.32, 0))
+			KEY_S: camera.pan_by(Vector2(0, 0.32))
+			KEY_D: camera.pan_by(Vector2(0.32, 0))
+			KEY_Q: camera.rotate_by(-6.0, 0.0)
+			KEY_E: camera.rotate_by(6.0, 0.0)
+			KEY_BRACKETLEFT, KEY_Z: camera.rotate_by(0.0, -4.0)
+			KEY_BRACKETRIGHT, KEY_X: camera.rotate_by(0.0, 4.0)
+			KEY_V:
+				if not event.echo:
+					camera.next_preset()
+			KEY_R: camera.reset()
+			_: return false
+	else:
+		return false
+	hover = View.cell_at(get_local_mouse_position(), _board_area())
+	queue_redraw()
+	return true
+
 
 func _calibration_input(event: InputEvent) -> void:
 	if qte.is_empty() or qte.has("result"):
@@ -1536,6 +1617,7 @@ func _restore_drag_route(sentry: bool) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_camera_button = MOUSE_BUTTON_NONE
 		_finish_board_drag(true)
 		if phase == "terrain" and not qte.is_empty():
 			qte.erase("pointer")
@@ -1689,6 +1771,14 @@ func _on_button(id: String) -> void:
 			_start_lesson(id, 1 if id in ["capture", "final_battle"] else 0)
 		return
 	match id:
+		"camera_left", "camera_right", "camera_preset", "camera_reset":
+			if _camera_enabled():
+				match id:
+					"camera_left": View.league_camera.rotate_by(-12.0, 0.0)
+					"camera_right": View.league_camera.rotate_by(12.0, 0.0)
+					"camera_preset": View.league_camera.next_preset()
+					"camera_reset": View.league_camera.reset()
+				hover = View.cell_at(get_local_mouse_position(), _board_area())
 		"toggle_fullscreen":
 			_toggle_fullscreen()
 		"settings":
@@ -1929,7 +2019,6 @@ func _process(delta: float) -> void:
 			status_bursts.erase(id)
 	RobotTextures.poll()
 	if flow_enabled:
-		ArenaTextures.poll()
 		_update_flow(delta)
 	var previous_motion_time := motion.elapsed
 	motion.elapsed = minf(motion.elapsed + delta, motion.duration)
@@ -1966,16 +2055,21 @@ func _process(delta: float) -> void:
 			_auto_step()
 	if match_music != null:
 		match_music.update_phase(phase, lesson, motion.is_playing() or not tracers.is_empty())
+	_update_league_view()
 	queue_redraw()
 	var result_ready := phase != "over" or result_elapsed >= MatchResult.DURATION
-	if shot_path != "" and frames >= 8 and result_ready and (not RobotTextures.is_loading() or frames >= 600):
+	var stage_ready := league_stage == null or not _board_clip.visible or league_stage.ready_to_capture
+	if shot_path != "" and frames >= 8 and result_ready and stage_ready and (not RobotTextures.is_loading() or frames >= 600):
 		var output := shot_path
 		shot_path = ""
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
-		img.save_png(output)
-		print("SHOT_SAVED ", output, " ", img.get_size())
-		get_tree().quit()
+		var error := img.save_png(output)
+		if error == OK:
+			print("SHOT_SAVED ", output, " ", img.get_size())
+		else:
+			push_error("Cannot write screenshot %s: %s" % [output, error_string(error)])
+		get_tree().quit(int(error != OK))
 
 func _advance_qte(delta: float) -> void:
 	if qte.get("suspended", false):
@@ -2023,8 +2117,7 @@ func _update_flow(delta: float) -> void:
 			if flow.screen != screen:
 				RobotTextures.warm("battle_0")
 				RobotTextures.warm("portrait")
-				ArenaTextures.warm()
-			if ArenaTextures.loading or RobotTextures.is_warming("battle_0"):
+			if RobotTextures.is_warming("battle_0"):
 				loading_label = "正在载入赛场"
 	flow.update(delta, screen, step, loading_label)
 
@@ -2165,12 +2258,59 @@ func _ensure_robot_presentations() -> void:
 		robot_layer.add_child(piece)
 		robot_presentations.append(piece)
 
+func _setup_league_view() -> void:
+	league_stage = LeagueStage.new()
+	add_child(league_stage)
+	_board_clip = Control.new()
+	_board_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_board_clip.clip_contents = true
+	_board_clip.hide()
+	add_child(_board_clip)
+	_stage_image = TextureRect.new()
+	_stage_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_stage_image.material = View.stage_material()
+	_board_clip.add_child(_stage_image)
+	_board_overlay = Node2D.new()
+	_board_overlay.draw.connect(_draw_league_board)
+	_board_clip.add_child(_board_overlay)
+	_hud = Node2D.new()
+	_hud.draw.connect(_draw_league_hud)
+	add_child(_hud)
+
+
+func _update_league_view() -> void:
+	if league_stage == null:
+		return
+	_league_frame = snapshot()
+	_ensure_robot_presentations()
+	var show_board := phase not in ["menu", "tutorial_menu", "difficulty", "settings", "spec"]
+	_board_clip.visible = show_board and (not flow_enabled or not flow.waiting)
+	if show_board:
+		var clip := View.league_camera.clip_rect(prep_route_edit)
+		_board_clip.position = clip.position
+		_board_clip.size = clip.size
+		_stage_image.size = clip.size
+		_board_overlay.position = -clip.position
+		league_stage.sync(_league_frame, View.league_camera)
+		stage_texture = league_stage.view.get_texture()
+		_league_frame["stage_texture"] = stage_texture
+		_stage_image.texture = _league_frame["stage_texture"]
+		_board_overlay.queue_redraw()
+	_hud.queue_redraw()
+
+
+func _draw_league_board() -> void:
+	if not _league_frame.is_empty():
+		View.draw_battlefield(_board_overlay, _league_frame, robot_presentations)
+
+
+func _draw_league_hud() -> void:
+	if not _league_frame.is_empty() and (not flow_enabled or not flow.waiting):
+		View.draw_all(_hud, _league_frame, robot_presentations)
+	if flow_enabled:
+		flow.draw(_hud, get_viewport_rect())
+
+
 func _draw() -> void:
-	if DisplayServer.get_name() != "headless":
-		if flow_enabled:
-			_update_flow(0.0)
-		if not flow_enabled or not flow.waiting:
-			_ensure_robot_presentations()
-			View.draw_all(self, snapshot(), robot_presentations)
-		if flow_enabled:
-			flow.draw(self, get_viewport_rect())
+	View.draw_background(self)

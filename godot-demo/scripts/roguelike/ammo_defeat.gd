@@ -63,7 +63,9 @@ static func _destinations(origin: Vector2i, distance: int, special: bool, tile_a
 			continue
 		for offset: Vector2i in Layout.DIRECTIONS:
 			var next := cell + offset
-			if seen.has(next) or permanently_blocked.call(next) or not Layout.passable(tile_at.call(next), special, terrain):
+			if seen.has(next) or permanently_blocked.call(next):
+				continue
+			if not Layout.can_step(tile_at.call(cell), tile_at.call(next), offset, special, terrain):
 				continue
 			seen[next] = steps + 1
 			cells.append(next)

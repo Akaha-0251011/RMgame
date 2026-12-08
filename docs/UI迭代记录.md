@@ -2,6 +2,22 @@
 
 记录 Godot Demo 的界面、输入、视觉反馈和美术资源迭代。后续设计任务见 [UI 改进规划](自走棋Demo%20UI改进规划.md)，玩法规则和对局数据见 [项目迭代记录](迭代记录.md)。
 
+## 2026-12-08 HD-2D 立体光影、可调视角与联盟赛视图重置
+
+- **方案 A+B 融合光影与可调 3D 视角**：Roguelike 与联盟赛战场统一采用方案 A 立体镜头搭配方案 B 暖主光 + 冷轮廓光氛围，支持预设机位切换、右键拖拽旋转、中键/`WASD`/`Q`/`E`/`[`/`]`/`V`/`R`/滚轮缩放及左下角紧凑机位栏，同时接入三维分层战争迷雾着色与地面透视投射拾取。 [Roguelike 舞台](../godot-demo/scripts/roguelike/battle_stage_3d.gd) · [联盟赛舞台](../godot-demo/scripts/ui/league_stage_3d.gd)
+- **联盟赛默认机位、统一地板与地面标识重绘**：默认采用 `yaw = 222°`、`pitch = 38°`（预设含 `246°/29°` 与 `204°/64°`）并以我方补给区 `A1..B2` 为前景中心；普通地板统一为无中央条纹的 `F01_floor_base.glb`；贴花采用带深色描边的程序化纹理重构中央/C4/F5 占领区双剑、红蓝补给区扳手+螺丝刀以及 A1/H8 深黑琥珀八角工作台，并随迷雾状态同步降暗。 [联盟赛镜头](../godot-demo/scripts/ui/league_camera.gd) · [区域贴花](../godot-demo/scripts/ui/league_zone_decals.gd)
+- **Roguelike 同款 2D 赛璐璐棋子与 HUD 防遮挡**：联盟赛棋子改用全分辨率 2D `*-battle.png` 裁剪 `Sprite3D`（`BILLBOARD_FIXED_Y`、禁用自身投影）、地面光环着色器、外框描边 HP/热量条与紧凑重甲锁定角标；常规对战隐藏出生点冗余常驻数字，并将单位行动按钮收拢至右侧 HUD 边栏以避免遮挡邻格点击。 [棋子表现](../godot-demo/scripts/ui/robot_presentation.gd) · [主界面绘制](../godot-demo/scripts/ui/view.gd) · [联盟赛验收截图](../outputs/联盟赛3D重制验收/)
+
+## 2026-12-01 Roguelike · 局部跟随与全层地图
+
+战斗时可定位当前操作机体。视角跟随通过同一套格子坐标变换更新绘制和点击。小地图在瞄准或拖牌时临时让出战场空间，M 仍可打开全图。全图分别标注当前机体、队友、可见敌军和已探索地块。 [镜头](../godot-demo/scripts/roguelike/battle_camera.gd) · [大小地图](../godot-demo/scripts/roguelike/exploration_map.gd)
+
+已在 3072×1920 全屏和 1008×650 小窗口验收地图视图与图例。返回战场、滚轮缩放、点击命中与原入口回归均通过。
+
+## 2026-12-01 Roguelike · 棋盘放大与按需信息
+
+把原有右栏中的行动、资源和战况拆成按需打开的浮窗。默认保留棋盘与少量操作入口。打开手牌后，每张牌独立绘制，选牌或悬停才显示详情。战斗界面逻辑与绘制分开。 [战斗界面](../godot-demo/scripts/roguelike/battle_hud.gd)
+
 ## 2026-11-29 构型立绘与棋子接入
 
 步兵可选过洞、狗腿、平衡，哨兵可选过洞、狗腿。配置页点击构型后同步切换立绘与棋子预览，阵容总览和战场状态栏显示所选立绘，部署与战场沿用同一套四向棋子。平衡步兵采用站立立绘和现有双轮棋子。三个新接入的图集分别设置了枪口落点，阵亡后沿用对应构型的灰阶帧。 [纹理映射](../godot-demo/scripts/ui/robot_textures.gd)

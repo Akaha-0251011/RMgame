@@ -45,7 +45,10 @@ static func _draw_map(canvas: CanvasItem, rect: Rect2, run, camera, large: bool)
 			canvas.draw_rect(tile, _tile_color(run, spot))
 	if not run.fixture:
 		var screen: Rect2 = camera.visible_cells(run)
-		canvas.draw_rect(Rect2(origin + screen.position * cell, screen.size * cell), Color("#8bbed6"), false, 1.6 if large else 1.0)
+		var screen_rect := Rect2(origin + screen.position * cell, screen.size * cell)
+		screen_rect = screen_rect.intersection(rect.grow(-1.0))
+		if screen_rect.has_area():
+			canvas.draw_rect(screen_rect, Color("#8bbed6"), false, 2.0 if large else 1.8)
 	for index in run.state.enemies.size():
 		if run.enemy_visible(index):
 			_mark(canvas, origin, run.state.enemies[index].cell, cell, ENEMY, false)
@@ -65,7 +68,11 @@ static func _tile_color(run, spot: Vector2i) -> Color:
 	var color := Color("#648a99") if run.is_visible(spot) else Color("#37586a")
 	if kind == Layout.SUPPLY and not run.state.event_used:
 		return Color("#83b887") if run.is_visible(spot) else Color("#547957")
-	if not Layout.ordinary(kind):
+	if kind == Layout.HIGH_TALL:
+		color = color.lerp(Color("#a06235"), 0.73)
+	elif kind == Layout.RAMP:
+		color = color.lerp(Color("#a1a67d"), 0.52)
+	elif not Layout.ordinary(kind):
 		color = color.lerp(Color("#ad8860"), 0.36)
 	return color
 

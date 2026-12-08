@@ -20,3 +20,8 @@ Thumbs.db
 !.env.example
 *.pem
 *.pfx
+
+# Local runtime user data and redundant large archives
+/.roguelike-user/
+/.league-*/
+/outputs/Tripo棋子模型.rar
